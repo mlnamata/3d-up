@@ -80,6 +80,8 @@ export interface Collision {
   /** index sloupce/sekce */
   column: number;
   withId: string;
+  /** u kolize dvou skříní: sekce druhé skříně */
+  withColumn?: number;
   message: string;
 }
 

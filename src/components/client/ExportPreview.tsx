@@ -47,6 +47,7 @@ function Header({ project, title, subtitle }: { project: Project; title: string;
         <div>{project.client.address}</div>
         <div>{[project.client.phone, project.client.email].filter(Boolean).join(' · ')}</div>
         <div className="text-[rgb(var(--mute))] mt-1">Vystaveno {date(Date.now())}</div>
+        <div className="text-[10px] text-[rgb(var(--mute))] mt-0.5">zpracováno v Techta Plan</div>
       </div>
     </header>
   );

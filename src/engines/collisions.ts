@@ -108,7 +108,7 @@ export function detectCollisions(drawing: Drawing, s: JoinerSettings): Collision
       // čela jedné linky leží v jedné rovině a otevírají se od sebe – kolize hledáme jen mezi různými linkami (roh do L)
       if (a.entityId === b.entityId) continue;
       if (polygonsOverlap(shrink(a.poly, 0.95), shrink(b.poly, 0.95)))
-        out.push({ entityId: a.entityId, column: a.column, withId: b.entityId, message: `Kolize: otevírání sekce ${a.column + 1} se kříží s jinou skříní/sekcí ${b.column + 1}.` });
+        out.push({ entityId: a.entityId, column: a.column, withId: b.entityId, withColumn: b.column, message: `Kolize: otevírání sekce ${a.column + 1} se kříží s jinou skříní/sekcí ${b.column + 1}.` });
     }
   return dedupe(out);
 }

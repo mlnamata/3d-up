@@ -149,12 +149,12 @@ export function Segmented<T extends string | number>({
   onChange: (v: T) => void;
   label?: string;
   size?: 'sm' | 'md';
-  /** 'glass' = průhledná varianta pro barevnou horní lištu */
+  /** 'glass' = varianta pro černou horní lištu Techta */
   variant?: 'default' | 'glass';
 }) {
   const glass = variant === 'glass';
   return (
-    <div role="radiogroup" aria-label={label} className={`inline-flex rounded-lg ${glass ? 'bg-black/15' : 'bg-raised'} p-0.5 gap-0.5 max-w-full overflow-x-auto`}>
+    <div role="radiogroup" aria-label={label} className={`inline-flex rounded-lg ${glass ? 'border border-[#2C2C2C]' : 'bg-raised'} p-0.5 gap-0.5 max-w-full overflow-x-auto`}>
       {options.map((o) => (
         <button
           key={String(o.value)}
@@ -165,10 +165,10 @@ export function Segmented<T extends string | number>({
           className={`rounded-md px-3 ${size === 'sm' ? 'min-h-[36px] text-[13px]' : 'min-h-[44px] text-[14px]'} font-semibold whitespace-nowrap transition-colors ${
             o.value === value
               ? glass
-                ? 'bg-white text-[rgb(var(--brand-a))] shadow'
-                : 'bg-panel text-accent shadow-[var(--shadow)]'
+                ? 'bg-[#CC1A1D] text-white'
+                : 'bg-ink text-bg'
               : glass
-                ? 'text-white/85 hover:text-white hover:bg-white/10'
+                ? 'text-[#A3A3A3] hover:text-white hover:bg-white/10'
                 : 'text-mute hover:text-ink active:bg-line/40'
           }`}
         >

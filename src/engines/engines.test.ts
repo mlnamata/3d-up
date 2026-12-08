@@ -6,15 +6,15 @@ import { computeCarpenter, endCut } from './carpenter';
 import { computeBuilder } from './builder';
 import { detectCollisions } from './collisions';
 import { priceBom } from './pricing';
-import { TEMPLATES } from '../templates';
+import { TEMPLATES, buildTemplate, defaultValues, templateById, templateWarnings, visibleParams, type TemplateValues } from '../templates';
+import { matchIntent, parseDims, dimsToValues } from '../templates/intent';
 import { DEFAULT_PRICES, DEFAULT_SETTINGS, emptyDrawing, newProject } from '../data/defaults';
 import { setLineLength } from '../canvas/constraints';
 import type { Drawing, LineEntity, RectEntity } from '../types';
 
-const tpl = (id: string, params: Record<string, number> = {}): Drawing => {
-  const t = TEMPLATES.find((x) => x.id === id)!;
-  const p = Object.fromEntries(t.params.map((x) => [x.key, params[x.key] ?? x.value]));
-  return { ...emptyDrawing(), entities: t.build(p) };
+const tpl = (id: string, params: TemplateValues = {}): Drawing => {
+  const t = templateById(id)!;
+  return { ...emptyDrawing(), entities: buildTemplate(t, { ...defaultValues(t), ...params }) };
 };
 const site = newProject('t', 'joiner').site;
 
@@ -60,7 +60,7 @@ describe('Truhlář', () => {
     expect(r.weightKg).toBeGreaterThan(50);
   });
   it('kontrola kolizí – překážka v dráze výsuvu', () => {
-    const d = tpl('kitchen-l');
+    const d = tpl('kitchen');
     expect(detectCollisions(d, DEFAULT_SETTINGS.joiner)).toEqual([]);
     const lineA = d.entities.find((e) => e.type === 'rect' && e.label === 'Linka A') as RectEntity;
     d.entities.push({ id: 'obs', type: 'rect', x: lineA.x + 1300, y: lineA.y + lineA.h + 200, w: 300, h: 100, layer: 'install', kind: 'obstacle', splitsX: [], splitsY: [], label: 'Sloup' });
@@ -70,7 +70,7 @@ describe('Truhlář', () => {
 
 describe('Tesař', () => {
   it('sedlová střecha – úhly řezů a délky krokví', () => {
-    const d = tpl('gable-roof', { pitch: 40 });
+    const d = tpl('roof', { pitch: 40 });
     const r = computeCarpenter(d, DEFAULT_SETTINGS.carpenter);
     const rafter = r.parts.find((p) => p.name.startsWith('Krokev'))!;
     expect(rafter.angleB).toBeCloseTo(40, 0); // hřeben: svislý řez = sklon
@@ -89,7 +89,7 @@ describe('Tesař', () => {
 
 describe('Stavař', () => {
   it('SDK příčka – čistá plocha s odečtem dveří', () => {
-    const d = tpl('sdk-wall', { w: 4000, h: 2500, door: 800 });
+    const d = tpl('partition', { w: 4000, h: 2500, door: true, doorW: 800 });
     const r = computeBuilder(d, DEFAULT_SETTINGS.builder, site);
     const a = r.areas[0];
     expect(a.grossM2).toBeCloseTo(10, 5);
@@ -118,5 +118,73 @@ describe('Kalkulace', () => {
     const s = priceBom([{ key: 'labor', name: 'Práce', qty: 10, unit: 'h', group: 'labor' }], DEFAULT_PRICES, 21);
     expect(s.priceNoVat).toBe(6500);
     expect(s.priceWithVat).toBeCloseTo(7865, 5);
+  });
+});
+
+describe('Šablony, které se přizpůsobí', () => {
+  it('rozměry z popisu zakázky v mm', () => {
+    expect(parseDims('skříň 240 × 260')).toEqual([2400, 2600]);
+    expect(parseDims('pergola 5 x 3,5 m')).toEqual([5000, 3500]);
+    expect(parseDims('příčka 4000 mm, 265 cm')).toEqual([4000, 2650]);
+  });
+  it('popis najde šablonu i variantu (i se skloňováním a bez diakritiky)', () => {
+    expect(matchIntent('šatní skříň do niky')[0].template.id).toBe('wardrobe');
+    expect(matchIntent('knihovna do obyvaku')[0].preset?.id).toBe('knihovna');
+    expect(matchIntent('kuchyne do L')[0].template.id).toBe('kitchen');
+    expect(matchIntent('carport pro auto')[0].preset?.id).toBe('carport');
+    expect(matchIntent('akustická příčka do ložnice')[0].preset?.id).toBe('akustika');
+    expect(matchIntent('pultova strecha garaz')[0].template.id).toBe('roof');
+    expect(matchIntent('obklad za linku')[0].preset?.id).toBe('zalinka');
+  });
+  it('otázky se zobrazí jen když dávají smysl', () => {
+    const k = templateById('kitchen')!;
+    const keys = (v: TemplateValues) => visibleParams(k, { ...defaultValues(k), ...v }).map((p) => p.key);
+    expect(keys({ shape: 'I' })).not.toContain('b');
+    expect(keys({ shape: 'L' })).toContain('b');
+    expect(keys({ shape: 'L' })).not.toContain('c');
+    expect(keys({ shape: 'U' })).toContain('c');
+    const pr = templateById('partition')!;
+    expect(visibleParams(pr, { ...defaultValues(pr), system: 'masonry' }).map((p) => p.key)).toContain('block');
+    expect(visibleParams(pr, { ...defaultValues(pr), system: 'masonry' }).map((p) => p.key)).not.toContain('insulation');
+  });
+  it('kuchyně do U ze tří rozměrů – tři linky bez kolizí', () => {
+    const t = templateById('kitchen')!;
+    const v = dimsToValues(t, parseDims('kuchyň 3 m, 2,2 m, 2,2 m'));
+    expect(v.shape).toBe('U');
+    const d = tpl('kitchen', v);
+    expect(d.entities.filter((e) => e.type === 'rect' && e.kind === 'cabinet').length).toBe(3);
+    expect(detectCollisions(d, DEFAULT_SETTINGS.joiner)).toEqual([]);
+  });
+  it('zděná příčka počítá tvárnice, SDK desky', () => {
+    const z = computeBuilder(tpl('partition', { system: 'masonry', block: 'ytong100' }), DEFAULT_SETTINGS.builder, site);
+    expect(z.bom.some((l) => l.name.toLowerCase().includes('pórobeton'))).toBe(true);
+    const s = computeBuilder(tpl('partition', { system: 'sdk' }), DEFAULT_SETTINGS.builder, site);
+    expect(s.bom.find((l) => l.key === 'sdk')).toBeTruthy();
+  });
+  it('pultová střecha a terasa dají prvky do výpočtu tesaře', () => {
+    const shed = computeCarpenter(tpl('roof', { type: 'shed', span: 3000, pitch: 8 }), DEFAULT_SETTINGS.carpenter);
+    expect(shed.parts.some((p) => p.name.startsWith('Krokev'))).toBe(true);
+    expect(shed.parts.some((p) => p.name.startsWith('Kleština'))).toBe(false);
+    const deck = computeCarpenter(tpl('deck', { w: 4500, d: 3000, joist: 450 }), DEFAULT_SETTINGS.carpenter);
+    expect(deck.parts.find((p) => p.name.startsWith('Trám'))?.qty).toBe(11);
+  });
+  it('kuchyně L i U bez kolizí v celém rozsahu rozměrů', () => {
+    const bad: string[] = [];
+    for (const shape of ['L', 'U'])
+      for (let a = 1800; a <= 4800; a += 300)
+        for (let b = 1500; b <= 4000; b += 250)
+          for (const style of ['doors', 'mix', 'drawers']) {
+            const d = tpl('kitchen', { shape, a, b, c: b, style });
+            if (detectCollisions(d, DEFAULT_SETTINGS.joiner).length) bad.push(`${shape} a=${a} b=${b} ${style}`);
+          }
+    expect(bad).toEqual([]);
+    // užší U se nedá postavit bez kolize – šablona to řekne
+    const k = templateById('kitchen')!;
+    expect(templateWarnings(k, { ...defaultValues(k), shape: 'U', a: 2000 })[0]).toMatch(/Ulička/);
+    expect(templateWarnings(k, { ...defaultValues(k), shape: 'L', a: 2000 })).toEqual([]);
+  });
+  it('každá šablona a varianta se sestaví', () => {
+    for (const t of TEMPLATES)
+      for (const p of [undefined, ...t.presets]) expect(buildTemplate(t, defaultValues(t, p)).length, `${t.id}/${p?.id}`).toBeGreaterThan(0);
   });
 });

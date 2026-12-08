@@ -11,7 +11,10 @@ import { emptyNiche } from '../../data/defaults';
 import { mm, dateTime } from '../../lib/format';
 import { compressImage, VoiceRecorder } from '../../media/media';
 import { toast } from '../../store/uiStore';
-import { TEMPLATES, placeEntities } from '../../templates';
+import { placeEntities } from '../../templates';
+import { rememberUse, saveMyTemplate } from '../../templates/memory';
+import { TemplateWizard, type WizardResult } from '../templates/TemplateWizard';
+import { PROFESSIONS } from '../../types';
 import { entitiesBox } from '../../lib/geometry';
 
 /** Hostitel dialogů plátna – vykreslí dialog podle stavu v `useCanvas`. */
@@ -259,41 +262,53 @@ function PinDialog({ id }: { id: string }) {
 
 function TemplatesDialog() {
   const profession = useProjects((s) => s.current?.profession ?? 'joiner');
-  const [sel, setSel] = useState(() => TEMPLATES.find((t) => t.profession === profession)?.id ?? TEMPLATES[0].id);
-  const t = TEMPLATES.find((x) => x.id === sel)!;
-  const [params, setParams] = useState<Record<string, number>>({});
-  const vals = Object.fromEntries(t.params.map((p) => [p.key, params[`${t.id}.${p.key}`] ?? p.value]));
+  const [result, setResult] = useState<WizardResult | null>(null);
+  const [saveName, setSaveName] = useState('');
+  const hasDrawing = useCanvas((s) => s.drawing.entities.length > 0);
   const insert = () => {
+    if (!result || !result.entities.length) return;
     const st = useCanvas.getState();
     const box = entitiesBox(st.drawing.entities);
     const at = box ? { x: box.maxX + 1500, y: box.minY } : { x: 0, y: 0 };
-    const ents = placeEntities(t.build(vals), at);
+    const ents = placeEntities(result.entities, at);
     st.commit((d) => ({ ...d, entities: [...d.entities, ...ents] }));
-    if (profession !== t.profession) toast(`Šablona je pro profesi „${t.profession === 'joiner' ? 'Truhlář' : t.profession === 'carpenter' ? 'Tesař' : 'Stavař'}“ – přepni profesi pro správný výpočet.`, 'warn');
+    if (result.source.kind === 'tpl' && result.values) rememberUse(result.source.id, result.values);
+    if (profession !== result.profession) toast(`Šablona je pro profesi „${PROFESSIONS.find((p) => p.id === result.profession)?.name}“ – přepni profesi pro správný výpočet.`, 'warn');
     close();
     setTimeout(() => useCanvas.getState().fit(), 0);
   };
-  const sorted = [...TEMPLATES].sort((a, b) => Number(b.profession === profession) - Number(a.profession === profession));
+  const saveMine = () => {
+    const st = useCanvas.getState();
+    const sel = st.selection ? st.drawing.entities.filter((e) => e.id === st.selection) : [];
+    const ents = placeEntities(sel.length ? sel : st.drawing.entities, { x: 0, y: 0 });
+    const name = saveName.trim() || useProjects.getState().current?.name || 'Moje šablona';
+    saveMyTemplate(name, profession, structuredClone(ents));
+    toast(`Uloženo do „Moje šablony“: ${name}`, 'ok');
+    close();
+  };
   return (
-    <Modal title="Knihovna šablon" onClose={close} wide footer={<><button className="btn" onClick={close}>Zrušit</button><button className="btn btn-primary" onClick={insert}>Vložit do výkresu</button></>}>
-      <div className="grid md:grid-cols-[260px_1fr] gap-5">
-        <div className="flex flex-col gap-1.5">
-          {sorted.map((x) => (
-            <button key={x.id} onClick={() => setSel(x.id)} className={`text-left rounded-lg border px-3 py-2.5 ${x.id === sel ? 'border-accent bg-accent/10' : 'border-line'}`}>
-              <div className="font-bold">{x.name}</div>
-              <div className="text-xs text-mute">{x.profession === 'joiner' ? 'Truhlář' : x.profession === 'carpenter' ? 'Tesař' : 'Stavař'}</div>
-            </button>
-          ))}
-        </div>
-        <div>
-          <p className="text-mute mb-4">{t.description}</p>
-          <div className="grid grid-cols-2 gap-3">
-            {t.params.map((p) => (
-              <NumField key={`${t.id}.${p.key}`} label={p.label} unit={p.unit} value={vals[p.key]} min={p.min} onChange={(v) => setParams((s) => ({ ...s, [`${t.id}.${p.key}`]: Math.min(p.max, Math.max(p.min, v)) }))} />
-            ))}
-          </div>
-        </div>
-      </div>
+    <Modal
+      title="Knihovna šablon"
+      onClose={close}
+      wide
+      footer={
+        <>
+          {hasDrawing && (
+            <div className="flex items-center gap-2 mr-auto">
+              <input className="field min-h-[44px] w-[220px]" value={saveName} onChange={(e) => setSaveName(e.target.value)} placeholder="Název vlastní šablony" aria-label="Název vlastní šablony" />
+              <button className="btn" onClick={saveMine} title="Uloží celý výkres (nebo vybraný prvek) mezi vlastní šablony">
+                Uložit výkres jako šablonu
+              </button>
+            </div>
+          )}
+          <button className="btn" onClick={close}>Zrušit</button>
+          <button className="btn btn-brand" onClick={insert} disabled={!result?.entities.length}>
+            Vložit do výkresu
+          </button>
+        </>
+      }
+    >
+      <TemplateWizard profession={profession} onResult={setResult} autoFocus />
     </Modal>
   );
 }

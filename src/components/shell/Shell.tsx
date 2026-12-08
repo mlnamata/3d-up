@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft, Sun, Moon, Cloud, CloudOff, RefreshCw, Check, Plus, Copy, Trash2, Upload, PenLine, Ruler, Factory, FileSignature,
-  HardDrive, PanelRightClose, PanelRightOpen, AlertCircle, FolderOpen, Armchair, Home, BrickWall,
+  HardDrive, PanelRightClose, PanelRightOpen, AlertCircle, FolderOpen,
 } from 'lucide-react';
 import { useProjects } from '../../store/projectStore';
 import { useUi } from '../../store/uiStore';
@@ -10,12 +10,15 @@ import { PROFESSIONS, type Phase, type Profession, type Project } from '../../ty
 import { Modal, Segmented, Field, Empty } from '../ui';
 import { dateTime } from '../../lib/format';
 import { TEMPLATES, placeEntities } from '../../templates';
+import { myProfession, rememberUse, setMyProfession } from '../../templates/memory';
+import { TemplateWizard, type WizardResult } from '../templates/TemplateWizard';
 import { Toolbar, CanvasBar, ZoomControls } from '../canvas/Toolbar';
 import { CanvasView } from '../canvas/CanvasView';
 import { CanvasDialogs } from '../panels/Dialogs';
 import { Inspector } from '../panels/Inspector';
 import { LayersPanel, LaserPanel, ChecklistPanel, useLaserAutoApply } from '../panels/SidePanels';
 import { storageEstimate } from '../../storage/db';
+import { ProductMark, Wordmark } from '../brand/Wordmark';
 import { toast } from '../../store/uiStore';
 
 const PHASES: { id: Phase; name: string; hint: string; icon: React.ReactNode }[] = [
@@ -63,24 +66,27 @@ function TopBar({ project }: { project: Project }) {
       <button className="icon-btn" onClick={close} aria-label="Zpět na zakázky" title="Zakázky">
         <ChevronLeft size={26} />
       </button>
-      <div className="min-w-0 max-w-[220px]">
+      <span className="hidden xl:inline-flex h-[15px] text-[#F2F2F2] mr-1" aria-hidden>
+        <Wordmark className="h-full w-auto" />
+      </span>
+      <div className="min-w-0 max-w-[220px] xl:border-l xl:border-[#2C2C2C] xl:pl-3">
         {editing ? (
           <input autoFocus className="field min-h-[40px] text-ink" defaultValue={project.name} onBlur={(e) => { patch((p) => ({ ...p, name: e.target.value || p.name })); setEditing(false); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
         ) : (
           <button className="text-left w-full" onClick={() => setEditing(true)} title="Přejmenovat">
             <div className="font-bold truncate leading-tight">{project.name}</div>
-            <div className="text-xs text-white/75 truncate">{project.client.name || 'bez klienta'}</div>
+            <div className="text-xs text-[#A3A3A3] truncate">{project.client.name || 'bez klienta'}</div>
           </button>
         )}
       </div>
       <nav aria-label="Fáze zakázky" className="flex-1 flex justify-center">
-        <ol className="flex items-center gap-1 rounded-xl bg-black/15 p-1">
+        <ol className="flex items-stretch gap-1">
           {PHASES.map((ph) => {
             const active = project.phase === ph.id;
             return (
               <li key={ph.id}>
-                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 rounded-lg px-3 min-h-[44px] font-semibold text-[14px] transition-colors ${active ? 'bg-white text-[rgb(var(--brand-a))] shadow' : 'text-white/85 hover:bg-white/10'}`}>
-                  <span className={`flex items-center justify-center w-6 h-6 rounded-full text-[12px] font-bold ${active ? 'btn-brand' : 'border border-white/50'}`}>{ph.id}</span>
+                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 px-3 min-h-[44px] font-bold text-[14px] border-b-2 transition-colors ${active ? 'text-white border-[#CC1A1D]' : 'text-[#A3A3A3] border-transparent hover:text-white'}`}>
+                  <span className={`t-head text-[13px] tracking-[0.1em] ${active ? 'text-[#FF3B3E]' : ''}`}>0{ph.id}</span>
                   <span className="hidden lg:inline">{ph.name}</span>
                   <span className="lg:hidden">{active ? ph.name : ''}</span>
                 </button>
@@ -115,7 +121,7 @@ function DrawingWorkspace({ project }: { project: Project }) {
   const tabs: { value: Tab; label: string }[] = [
     { value: 'props', label: 'Vlastnosti' },
     { value: 'layers', label: 'Vrstvy' },
-    ...(phase === 2 ? [{ value: 'check' as Tab, label: 'Kontrola' }, { value: 'laser' as Tab, label: 'Dálkoměr' }] : []),
+    ...(phase === 2 ? [{ value: 'check' as Tab, label: 'Kontrola' }, { value: 'laser' as Tab, label: 'Přístroj' }] : []),
   ];
   return (
     <div className="flex flex-1 min-h-0">
@@ -164,7 +170,9 @@ export function HomeScreen() {
   const duplicate = useProjects((s) => s.duplicate);
   const importProject = useProjects((s) => s.importProject);
   const online = useProjects((s) => s.online);
-  const [creating, setCreating] = useState<{ profession?: Profession; template?: string } | null>(null);
+  const [creating, setCreating] = useState<NewProjectInit | null>(null);
+  const [intent, setIntent] = useState('');
+  const [prof, setProf] = useState<Profession>(() => myProfession() ?? 'joiner');
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -182,63 +190,96 @@ export function HomeScreen() {
       toast(`Import selhal: ${(e as Error).message}`, 'bad');
     }
   };
+  const chooseProf = (p: Profession) => {
+    setProf(p);
+    setMyProfession(p);
+  };
+  const quick = [...TEMPLATES].sort((a, b) => Number(b.profession === prof) - Number(a.profession === prof));
 
   return (
     <div className="h-full flex flex-col">
       <header className="brand-bar flex items-center gap-3 px-4 py-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
-        <img src="/icon.svg" alt="" className="w-9 h-9 rounded-lg shadow" />
-        <div className="flex-1">
-          <h1 className="text-xl font-extrabold leading-tight">Zaměř & Vyrob</h1>
-          <p className="text-xs text-white/80">Náčrt · zaměření · výroba · klient</p>
-        </div>
+        <ProductMark size={20} />
+        <span className="flex-1" />
         <span className="chip glass">
-          {online ? <Cloud size={14} /> : <CloudOff size={14} />} {online ? 'Online' : 'Offline – vše se ukládá do zařízení'}
+          {online ? <Cloud size={14} /> : <CloudOff size={14} />} {online ? 'Online' : 'Offline – ukládá se do zařízení'}
         </span>
         <ThemeToggle />
       </header>
       <main className="flex-1 overflow-y-auto">
-        <div className="max-w-[1100px] mx-auto p-4">
-          <section className="relative overflow-hidden rounded-2xl brand-bar px-6 py-7 mb-5 text-center">
-            <h2 className="text-[28px] font-extrabold leading-tight">Co dnes zaměříme?</h2>
-            <p className="text-white/85 mt-1">Začni prázdným plátnem nebo parametrickou šablonou – rozměry doladíš na stavbě.</p>
-            <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button className="btn bg-white text-[rgb(var(--brand-a))] border-white hover:bg-white/90" onClick={() => setCreating({})}>
+        {/* hero ve stylu Techta – vždy tmavý s červenou linkou */}
+        <section className="bg-[#0A0A0A] text-[#F2F2F2] border-b-4 border-[#CC1A1D]">
+          <div className="max-w-[1100px] mx-auto px-4 py-8 md:py-10">
+            <p className="eyebrow text-[#FF3B3E]">Náčrt · zaměření · výroba · klient</p>
+            <h1 className="t-head text-[34px] md:text-[48px] leading-[1.05] mt-2 mb-3">Zaměř, spočítej, vyrob.</h1>
+            <p className="text-[#D6D6D6] max-w-[56ch] text-[17px]">Napiš, co děláš – šablona se přizpůsobí: zeptá se jen na to podstatné a rozměry si vezme z tvého popisu.</p>
+            <form
+              className="mt-5 flex flex-col sm:flex-row gap-2 max-w-[720px]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setCreating({ query: intent, profession: prof });
+              }}
+            >
+              <label className="sr-only" htmlFor="home-intent">Co chceš dělat?</label>
+              <input
+                id="home-intent"
+                className="field flex-1 bg-[#161616] border-[#3A3A3A] text-[#F2F2F2] placeholder:text-[#777] text-[17px]"
+                value={intent}
+                onChange={(e) => setIntent(e.target.value)}
+                placeholder="Co chceš dělat? např. „šatní skříň do niky 240 × 260“"
+                autoComplete="off"
+              />
+              <button type="submit" className="btn btn-brand">
                 <Plus size={20} /> Nová zakázka
               </button>
+            </form>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="text-[13px] text-[#A3A3A3] font-bold uppercase tracking-[0.08em]">Dělám</span>
+              <Segmented size="sm" variant="glass" label="Moje profese" value={prof} options={PROFESSIONS.map((p) => ({ value: p.id, label: p.name }))} onChange={chooseProf} />
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => onImport(e.target.files?.[0])} />
-              <button className="btn glass hover:bg-white/25" onClick={() => fileRef.current?.click()}>
-                <Upload size={18} /> Import zálohy
+              <button className="btn btn-sm glass hover:bg-white/10 ml-auto" onClick={() => fileRef.current?.click()}>
+                <Upload size={16} /> Import zálohy
               </button>
             </div>
-          </section>
-          <div className="flex gap-3 overflow-x-auto pb-2 mb-5 -mx-1 px-1" aria-label="Rychlý start ze šablony">
-            {TEMPLATES.map((t) => {
-              const prof = PROFESSIONS.find((p) => p.id === t.profession);
-              return (
-                <button key={t.id} className="group flex flex-col items-center gap-2 shrink-0 w-[104px] text-center" onClick={() => setCreating({ profession: t.profession, template: t.id })}>
-                  <span className={`flex items-center justify-center w-16 h-16 rounded-full text-white shadow-md transition-transform group-hover:scale-105 group-active:scale-95 ${TPL_TONE[t.profession]}`}>
-                    {TPL_ICON[t.profession]}
-                  </span>
-                  <span className="text-[13px] font-semibold leading-tight">{t.name}</span>
-                  <span className="text-[11px] text-mute -mt-1.5">{prof?.name}</span>
-                </button>
-              );
-            })}
           </div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <h2 className="text-lg font-bold flex-1">Zakázky</h2>
+        </section>
+
+        <div className="max-w-[1100px] mx-auto p-4">
+          <p className="eyebrow mt-4">Rychlý start</p>
+          <h2 className="t-head text-[26px] mb-3">Šablony, které se přizpůsobí</h2>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-[2px] bg-line border border-line mb-8">
+            {quick.map((t) => (
+              <button key={t.id} className="bg-panel text-left p-4 hover:bg-raised flex flex-col" onClick={() => setCreating({ template: t.id, profession: t.profession })}>
+                <span className={`chip self-start mb-2 ${t.profession === prof ? 'bg-accent text-white border-accent' : 'text-mute'}`}>{PROFESSIONS.find((p) => p.id === t.profession)?.name}</span>
+                <span className="font-bold text-[16px] leading-snug">{t.name}</span>
+                <span className="text-[13px] text-mute mt-1 flex-1">{t.presets.map((p) => p.name).join(' · ')}</span>
+                <span className="mt-3 self-start font-bold text-[14px] border-b-2 border-accent">Začít</span>
+              </button>
+            ))}
+            <button className="bg-panel text-left p-4 hover:bg-raised flex flex-col" onClick={() => setCreating({ profession: prof })}>
+              <span className="chip self-start mb-2 text-mute">Vlastní</span>
+              <span className="font-bold text-[16px] leading-snug">Prázdné plátno nebo moje šablona</span>
+              <span className="text-[13px] text-mute mt-1 flex-1">Nakresli od nuly, nebo použij šablonu uloženou z vlastního výkresu.</span>
+              <span className="mt-3 self-start font-bold text-[14px] border-b-2 border-accent">Začít</span>
+            </button>
+          </div>
+
+          <div className="flex items-end gap-2 mb-3">
+            <div className="flex-1">
+              <p className="eyebrow">Zakázky</p>
+              <h2 className="t-head text-[26px]">Rozpracované</h2>
+            </div>
           </div>
           {!list.length ? (
-            <Empty icon={<FolderOpen size={44} />} title="Zatím žádné zakázky" text="Založ první zakázku – můžeš začít z prázdného plátna nebo z parametrické šablony (skříň, kuchyň, pergola, krov, SDK příčka)." action={<button className="btn btn-primary" onClick={() => setCreating({})}><Plus size={20} /> Nová zakázka</button>} />
+            <Empty icon={<FolderOpen size={44} />} title="Zatím žádné zakázky" text="Napiš nahoře, co chceš dělat, nebo vyber šablonu – zakázka se uloží do zařízení a funguje i bez signálu." />
           ) : (
-            <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-[2px] bg-line border border-line">
               {list.map((m) => (
-                <li key={m.id} className="card flex flex-col overflow-hidden transition-shadow hover:shadow-xl">
-                  <button className="text-left p-4 flex-1" onClick={() => open(m.id)}>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`w-2.5 h-2.5 rounded-full ${TPL_TONE[m.profession]}`} aria-hidden />
+                <li key={m.id} className="bg-panel flex flex-col">
+                  <button className="text-left p-4 flex-1 hover:bg-raised" onClick={() => open(m.id)}>
+                    <div className="flex items-center gap-1.5 mb-2 flex-wrap">
                       <span className="chip">{PROFESSIONS.find((p) => p.id === m.profession)?.name}</span>
-                      <span className="chip">Fáze {m.phase}: {PHASES[m.phase - 1].name}</span>
+                      <span className="chip">0{m.phase} {PHASES[m.phase - 1].name}</span>
                       {m.signed && <span className="chip text-ok border-ok/60">Podepsáno</span>}
                     </div>
                     <div className="font-bold text-lg leading-snug">{m.name}</div>
@@ -248,11 +289,11 @@ export function HomeScreen() {
                       {m.sync.dirty ? 'jen v zařízení' : 'synchronizováno'} · {dateTime(m.updatedAt)}
                     </div>
                   </button>
-                  <div className="flex border-t border-line/70">
-                    <button className="flex-1 btn btn-ghost btn-sm rounded-none" onClick={() => duplicate(m.id)}>
+                  <div className="flex border-t border-line">
+                    <button className="flex-1 btn btn-ghost btn-sm" onClick={() => duplicate(m.id)}>
                       <Copy size={16} /> Kopie
                     </button>
-                    <button className="flex-1 btn btn-ghost btn-sm rounded-none text-bad" onClick={() => confirm(`Smazat zakázku „${m.name}“? Tuto akci nelze vrátit.`) && remove(m.id)}>
+                    <button className="flex-1 btn btn-ghost btn-sm text-bad" onClick={() => confirm(`Smazat zakázku „${m.name}“? Tuto akci nelze vrátit.`) && remove(m.id)}>
                       <Trash2 size={16} /> Smazat
                     </button>
                   </div>
@@ -265,6 +306,7 @@ export function HomeScreen() {
               <HardDrive size={14} /> Lokální úložiště: {(usage.usage / 1e6).toFixed(1)} MB z {(usage.quota / 1e6).toFixed(0)} MB
             </p>
           )}
+          <p className="text-xs text-mute mt-2 mb-6">Techta Plan · Techta – vyvíjíme a vyrábíme v Česku · info@techta.cz</p>
         </div>
       </main>
       {creating && <NewProjectDialog initial={creating} onClose={() => setCreating(null)} />}
@@ -272,55 +314,44 @@ export function HomeScreen() {
   );
 }
 
-const TPL_TONE: Record<Profession, string> = {
-  // dub, smrk, cihla – barvy materiálů jednotlivých profesí
-  joiner: 'bg-gradient-to-br from-[#e3a54a] to-[#b0631c]',
-  carpenter: 'bg-gradient-to-br from-[#4caf6a] to-[#1f6b3a]',
-  builder: 'bg-gradient-to-br from-[#e0705a] to-[#a33a2a]',
-};
-const TPL_ICON: Record<Profession, React.ReactNode> = {
-  joiner: <Armchair size={28} />,
-  carpenter: <Home size={28} />,
-  builder: <BrickWall size={28} />,
-};
+interface NewProjectInit {
+  profession?: Profession;
+  template?: string;
+  query?: string;
+}
 
-function NewProjectDialog({ initial, onClose }: { initial: { profession?: Profession; template?: string }; onClose: () => void }) {
+function NewProjectDialog({ initial, onClose }: { initial: NewProjectInit; onClose: () => void }) {
   const create = useProjects((s) => s.create);
   const [name, setName] = useState('');
-  const [prof, setProf] = useState<Profession>(initial.profession ?? 'joiner');
-  const [tpl, setTpl] = useState<string>(initial.template ?? '');
-  const templates = TEMPLATES.filter((t) => t.profession === prof);
+  const [result, setResult] = useState<WizardResult | null>(null);
+  const prof = initial.profession ?? myProfession() ?? 'joiner';
   const go = async () => {
-    const t = TEMPLATES.find((x) => x.id === tpl);
-    const ents = t ? placeEntities(t.build(Object.fromEntries(t.params.map((p) => [p.key, p.value]))), { x: 0, y: 0 }) : undefined;
-    await create(name.trim() || (t ? t.name : 'Nová zakázka'), prof, ents);
+    if (!result) return;
+    const isTpl = result.source.kind !== 'blank';
+    if (result.source.kind === 'tpl' && result.values) rememberUse(result.source.id, result.values);
+    const ents = isTpl ? placeEntities(result.entities, { x: 0, y: 0 }) : undefined;
+    await create(name.trim() || result.name || 'Nová zakázka', isTpl ? result.profession : prof, ents);
     onClose();
   };
   return (
-    <Modal title="Nová zakázka" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Zrušit</button><button className="btn btn-brand" onClick={go}>Založit zakázku</button></>}>
+    <Modal
+      title="Nová zakázka"
+      onClose={onClose}
+      wide
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>Zrušit</button>
+          <button className="btn btn-brand" onClick={go} disabled={!result}>
+            Založit zakázku
+          </button>
+        </>
+      }
+    >
       <div className="space-y-4">
-        <Field label="Název zakázky">
-          <input className="field" data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="např. Novákovi – vestavěná skříň" onKeyDown={(e) => e.key === 'Enter' && go()} />
+        <Field label="Název zakázky (nepovinné)">
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder={result?.name ? `${result.name} – doplň klienta` : 'např. Novákovi – vestavěná skříň'} />
         </Field>
-        <div>
-          <span className="label">Profese</span>
-          <Segmented value={prof} options={PROFESSIONS.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => { setProf(v); setTpl(''); }} label="Profese" />
-        </div>
-        <div>
-          <span className="label">Začít z šablony</span>
-          <div className="grid grid-cols-1 gap-1.5">
-            <button className={`text-left rounded-lg border-2 px-3 py-2.5 ${tpl === '' ? 'border-accent bg-accent/10' : 'border-line'}`} onClick={() => setTpl('')}>
-              <div className="font-bold">Prázdné plátno</div>
-              <div className="text-xs text-mute">Nakreslím od nuly</div>
-            </button>
-            {templates.map((t) => (
-              <button key={t.id} className={`text-left rounded-lg border-2 px-3 py-2.5 ${tpl === t.id ? 'border-accent bg-accent/10' : 'border-line'}`} onClick={() => setTpl(t.id)}>
-                <div className="font-bold">{t.name}</div>
-                <div className="text-xs text-mute">{t.description}</div>
-              </button>
-            ))}
-          </div>
-        </div>
+        <TemplateWizard profession={prof} allowBlank onResult={setResult} autoFocus initialQuery={initial.query} initialTemplate={initial.template} />
       </div>
     </Modal>
   );

@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, EyeOff, Lock, Unlock, Check, ImagePlus, Trash2, Bluetooth, BluetoothOff, FlaskConical, AlertTriangle, XCircle, CheckCircle2, Keyboard, CheckCheck } from 'lucide-react';
+import { Eye, EyeOff, Lock, Unlock, Check, ImagePlus, Trash2, Bluetooth, BluetoothOff, FlaskConical, AlertTriangle, XCircle, CheckCircle2, Keyboard, CheckCheck, BatteryMedium } from 'lucide-react';
 import { useCanvas } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import { LAYERS, type LayerId, type Substrate } from '../../types';
 import { Field, NumField, Section, Select, Switch } from '../ui';
 import { compressImage, pdfToImage } from '../../media/media';
 import { toast } from '../../store/uiStore';
-import { bluetoothSupported, connectLaser, disconnectLaser, onLaserStatus, onMeasurement, simulateMeasurement, type LaserStatus } from '../../devices/laser';
+import { bluetoothSupported, connectLaser, disconnectLaser, isSimulated, onLaserStatus, onMeasurement, onTelemetry, simulateMeasurement, simulateTilt, type DeviceTelemetry, type LaserStatus } from '../../devices/laser';
 import { SUBSTRATES } from '../../data/materials';
 import { runChecklist, type CheckItem } from '../../engines/checklist';
 import { computeProduction } from '../../engines';
-import { dateTime, mm, num } from '../../lib/format';
+import { dateTime, deg, mm, num } from '../../lib/format';
 import { entitiesBox } from '../../lib/geometry';
 import { applyDimension, currentSize } from '../../canvas/actions';
+import { dragLineEnd } from '../../canvas/constraints';
 
 /* ------------------------------------------------------------------ vrstvy */
 
@@ -128,31 +129,47 @@ export function useLaserAutoApply() {
 export function LaserPanel() {
   const [status, setStatus] = useState<LaserStatus>('disconnected');
   const [info, setInfo] = useState<string>();
+  const [tel, setTel] = useState<DeviceTelemetry>({});
   const [last, setLast] = useState<{ v: number; t: number }[]>([]);
   const selection = useCanvas((s) => s.selection);
   const dialogOpen = useCanvas((s) => s.dialog?.kind === 'dimension');
   const sel = useCanvas((s) => s.drawing.entities.find((e) => e.id === s.selection));
 
   useEffect(() => onLaserStatus((s, i) => { setStatus(s); setInfo(i); }), []);
+  useEffect(() => onTelemetry(setTel), []);
   useEffect(() => onMeasurement((v) => setLast((l) => [{ v, t: Date.now() }, ...l].slice(0, 6))), []);
 
   const connected = status === 'connected';
+  const line = sel?.type === 'line' ? sel : undefined;
+  const linePitch = line ? Math.abs((Math.atan2(-(line.b.y - line.a.y), Math.abs(line.b.x - line.a.x)) * 180) / Math.PI) : null;
   return (
     <div className="px-4">
-      <Section title="Laserový dálkoměr">
-        <div className={`rounded-lg border px-3 py-2.5 mb-3 flex items-center gap-2 ${connected ? 'border-ok text-ok' : 'border-line text-mute'}`}>
+      <Section title="Měřicí přístroj">
+        <div className={`border px-3 py-2.5 mb-3 flex items-center gap-2 ${connected ? 'border-ok text-ok' : 'border-line text-mute'}`}>
           {connected ? <Bluetooth size={20} /> : <BluetoothOff size={20} />}
-          <span className="font-semibold text-sm">{connected ? info : status === 'connecting' ? 'Připojuji…' : status === 'unsupported' ? 'Web Bluetooth nepodporován' : status === 'error' ? `Chyba: ${info}` : 'Nepřipojeno'}</span>
+          <span className="font-semibold text-sm flex-1">{connected ? info : status === 'connecting' ? 'Připojuji…' : status === 'unsupported' ? 'Web Bluetooth nepodporován' : status === 'error' ? `Chyba: ${info}` : 'Nepřipojeno'}</span>
+          {connected && tel.battery !== undefined && (
+            <span className={`flex items-center gap-1 text-xs font-bold tnum ${tel.lowBattery ? 'text-bad' : 'text-mute'}`} title="Baterie přístroje">
+              <BatteryMedium size={16} /> {tel.battery} %
+            </span>
+          )}
         </div>
         {!connected ? (
           <div className="space-y-2">
+            <button className="btn btn-brand w-full" disabled={!bluetoothSupported()} onClick={() => connectLaser('bluetooth').catch(() => undefined)}>
+              <Bluetooth size={18} /> Připojit Techta Laser TL 50
+            </button>
             <button className="btn w-full" disabled={!bluetoothSupported()} onClick={() => connectLaser('bluetooth').catch(() => undefined)}>
-              <Bluetooth size={18} /> Připojit Bosch GLM / Leica DISTO
+              <Bluetooth size={18} /> Bosch GLM / Leica DISTO
             </button>
             <button className="btn w-full" onClick={() => connectLaser('simulated')}>
-              <FlaskConical size={18} /> Simulovaný dálkoměr (test)
+              <FlaskConical size={18} /> Simulace TL 50 (bez přístroje)
             </button>
-            {!bluetoothSupported() && <p className="text-xs text-mute">Safari na iPadu Web Bluetooth neumí. Použij prohlížeč Bluefy, nebo dálkoměr v režimu klávesnice (HID) – hodnoty se zapíšou do otevřené numerické klávesnice.</p>}
+            {!bluetoothSupported() && (
+              <p className="text-xs text-mute">
+                Safari na iPadu Web Bluetooth neumí. Techta Laser přepni dlouhým stiskem tlačítka do režimu <b>klávesnice</b> – naměřená hodnota se zapíše do otevřené numerické klávesnice. Plné spojení (náklon, baterie) funguje v prohlížeči Bluefy.
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-2">
@@ -167,6 +184,23 @@ export function LaserPanel() {
           Naměřená hodnota se zapíše do {dialogOpen ? 'otevřené klávesnice' : selection ? 'vybraného prvku' : 'vybraného prvku (žádný není vybrán)'} a kóta se zamkne.
         </p>
       </Section>
+      {connected && tel.pitchDeg !== undefined && (
+        <Section title="Sklonoměr">
+          <div className="flex items-baseline justify-between">
+            <span className="t-head text-[34px] tnum leading-none">{deg(Math.abs(tel.pitchDeg))}</span>
+            <span className="text-xs text-mute tnum">příčně {deg(tel.rollDeg ?? 0)}</span>
+          </div>
+          <p className="text-xs text-mute mt-1 mb-2">Přilož přístroj na krokev, schodnici nebo šikmou stěnu.</p>
+          {isSimulated() && (
+            <button className="btn btn-sm w-full mb-2" disabled={linePitch === null} onClick={() => linePitch !== null && simulateTilt(linePitch + (Math.random() - 0.5) * 1.5)}>
+              Simulovat přiložení na vybranou čáru
+            </button>
+          )}
+          <button className="btn w-full" disabled={!line} onClick={() => line && applyPitch(line.id, Math.abs(tel.pitchDeg!))}>
+            Nastavit sklon vybrané čáry {line ? `(teď ${deg(linePitch ?? 0)})` : '(vyber čáru)'}
+          </button>
+        </Section>
+      )}
       {last.length > 0 && (
         <Section title="Poslední měření">
           <ul className="text-sm tnum space-y-1">
@@ -178,6 +212,22 @@ export function LaserPanel() {
       )}
     </div>
   );
+}
+
+/** Natočí čáru na naměřený sklon: otáčí se kolem nižšího konce, délka a směr (vlevo/vpravo, nahoru/dolů) zůstanou. */
+function applyPitch(id: string, pitch: number) {
+  const st = useCanvas.getState();
+  const l = st.drawing.entities.find((e) => e.id === id);
+  if (!l || l.type !== 'line') return;
+  const lowIsA = l.a.y >= l.b.y; // y roste dolů
+  const pivot = lowIsA ? l.a : l.b;
+  const other = lowIsA ? l.b : l.a;
+  const L = Math.hypot(other.x - pivot.x, other.y - pivot.y);
+  const sx = other.x >= pivot.x ? 1 : -1;
+  const r = (pitch * Math.PI) / 180;
+  const to = { x: pivot.x + sx * L * Math.cos(r), y: pivot.y - L * Math.sin(r) };
+  st.commit((d) => ({ ...d, entities: dragLineEnd(d.entities, id, lowIsA ? 'b' : 'a', to) }));
+  toast(`Sklon ${deg(pitch)} z přístroje → ${l.label || 'čára'}`, 'ok');
 }
 
 /* ------------------------------------------------------------------ předodjezdový checklist */

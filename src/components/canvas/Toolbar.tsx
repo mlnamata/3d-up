@@ -60,11 +60,11 @@ export function Toolbar({ phase }: { phase: Phase }) {
             aria-pressed={on}
             title={`${t.label} (${t.key})`}
             onClick={() => setTool(t.id)}
-            className={`group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold transition-colors ${on ? 'text-accent' : 'text-mute hover:text-ink'}`}
+            className={`group flex flex-col items-center justify-center gap-1 min-h-[62px] text-[11px] font-bold transition-colors ${on ? 'text-ink' : 'text-mute hover:text-ink'}`}
           >
             <span
               className={`flex items-center justify-center w-11 h-9 rounded-lg transition-colors ${
-                on ? 'bg-accent/15' : hint ? 'ring-2 ring-accent' : 'group-hover:bg-raised group-active:bg-raised'
+                on ? 'bg-accent text-white' : hint ? 'ring-2 ring-accent' : 'group-hover:bg-raised group-active:bg-raised'
               }`}
             >
               {t.icon}

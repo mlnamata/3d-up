@@ -19,9 +19,11 @@ export default {
         bad: 'rgb(var(--bad) / <alpha-value>)',
       },
       fontFamily: {
-        sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
         mono: ['"SF Mono"', 'ui-monospace', 'Menlo', 'Consolas', 'monospace'],
       },
+      // Techta: ostré hrany (web používá 2 px); kruhy (rounded-full) zůstávají
+      borderRadius: { none: '0', sm: '2px', DEFAULT: '2px', md: '2px', lg: '2px', xl: '3px', '2xl': '4px', '3xl': '4px' },
       minHeight: { touch: '48px' },
       minWidth: { touch: '48px' },
     },

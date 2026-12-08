@@ -4,50 +4,47 @@
 
 /* Vysoce kontrastní technický styl. Světlý režim je laděný pro čitelnost na přímém slunci. */
 :root {
-  /* světlý editor: šedý podklad, bílé plovoucí panely; značka „petrolej → nefrit“, akcent tyrkysový */
-  --bg: 235 236 240;
+  /* Techta – světlý režim (čitelnost na slunci): bílé panely, černá kresba, techta červená */
+  --bg: 236 236 236;
   --panel: 255 255 255;
-  --raised: 242 243 245;
-  --line: 218 221 227;
-  --ink: 13 18 22;
-  --mute: 87 96 110;
-  --accent: 14 124 134;
+  --raised: 243 243 243;
+  --line: 212 212 212;
+  --ink: 22 22 22;
+  --mute: 92 92 92;
+  --accent: 204 26 29;
   --accent-ink: 255 255 255;
-  --brand-a: 11 93 122;
-  --brand-b: 19 168 158;
-  --ok: 0 135 72;
-  --warn: 196 102 0;
-  --bad: 214 34 52;
+  --ok: 26 127 55;
+  --warn: 166 112 0;
+  --bad: 200 70 10;
   --paper: 255 255 255;
-  --l-existing: 128 136 148;
-  --l-new: 13 18 22;
+  --l-existing: 130 130 130;
+  --l-new: 22 22 22;
   --l-install: 150 40 190;
-  --grid-minor: 13 18 22 / 0.05;
-  --grid-major: 13 18 22 / 0.12;
-  --shadow: 0 0 0 1px rgb(64 87 109 / 0.07), 0 2px 12px rgb(53 71 90 / 0.12);
+  --grid-minor: 22 22 22 / 0.05;
+  --grid-major: 22 22 22 / 0.12;
+  --shadow: 0 0 0 1px rgb(0 0 0 / 0.08), 0 2px 10px rgb(0 0 0 / 0.12);
   color-scheme: light;
 }
 .dark {
-  --bg: 24 25 27;
-  --panel: 37 38 41;
-  --raised: 49 51 55;
-  --line: 66 68 74;
-  --ink: 242 243 245;
-  --mute: 168 172 180;
-  --accent: 64 200 190;
-  --accent-ink: 6 30 34;
-  --brand-a: 8 70 92;
-  --brand-b: 12 128 120;
-  --ok: 70 205 125;
-  --warn: 245 175 60;
-  --bad: 255 98 110;
-  --paper: 30 31 34;
-  --l-existing: 130 138 150;
-  --l-new: 242 243 245;
-  --l-install: 210 120 255;
-  --grid-minor: 255 255 255 / 0.05;
-  --grid-major: 255 255 255 / 0.11;
-  --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 4px 16px rgb(0 0 0 / 0.45);
+  /* Techta – tmavý režim podle webu: #0A0A0A, karty #161616, ocel #1F1F1F, linky #2C2C2C */
+  --bg: 10 10 10;
+  --panel: 22 22 22;
+  --raised: 31 31 31;
+  --line: 44 44 44;
+  --ink: 242 242 242;
+  --mute: 163 163 163;
+  --accent: 224 40 43;
+  --accent-ink: 255 255 255;
+  --ok: 63 185 80;
+  --warn: 227 179 65;
+  --bad: 255 120 80;
+  --paper: 16 16 16;
+  --l-existing: 130 130 130;
+  --l-new: 242 242 242;
+  --l-install: 200 120 255;
+  --grid-minor: 255 255 255 / 0.04;
+  --grid-major: 255 255 255 / 0.1;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 6px 18px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 
@@ -87,10 +84,9 @@ select {
   .btn-primary {
     @apply bg-accent text-accent-ink border-accent hover:bg-accent/90;
   }
-  /* zvýrazněná hlavní akce – přechod jako horní lišta */
+  /* hlavní akce Techta – plná červená */
   .btn-brand {
-    @apply text-white border-transparent;
-    background: linear-gradient(90deg, rgb(var(--brand-a)), rgb(var(--brand-b)));
+    @apply text-white border-transparent bg-[#CC1A1D] hover:bg-[#A81417];
   }
   .btn-ghost {
     @apply bg-transparent border-transparent;
@@ -106,14 +102,14 @@ select {
       border border-transparent hover:bg-raised active:scale-95 transition-[transform,background-color] duration-100 disabled:opacity-35;
   }
   .icon-btn[aria-pressed='true'] {
-    @apply bg-accent/15 text-accent;
+    @apply bg-ink text-bg;
   }
   .field {
     @apply w-full rounded-lg border border-line bg-panel hover:border-mute/60 px-3 min-h-touch text-[16px] text-ink tnum
       focus:border-accent focus:outline-none;
   }
   .label {
-    @apply block text-[12px] font-semibold uppercase tracking-wide text-mute mb-1;
+    @apply block text-[12px] font-bold uppercase tracking-[0.08em] text-mute mb-1;
   }
   .card {
     @apply rounded-xl bg-panel;
@@ -124,19 +120,26 @@ select {
     @apply rounded-xl bg-panel;
     box-shadow: var(--shadow);
   }
-  /* horní lišta s barevným přechodem */
+  /* horní lišta Techta: vždy černá s červenou linkou (jako hlavička a hero webu) */
   .brand-bar {
-    @apply text-white;
-    background: linear-gradient(90deg, rgb(var(--brand-a)), rgb(var(--brand-b)));
+    @apply text-[#F2F2F2] bg-[#0A0A0A] border-b-[3px] border-[#CC1A1D];
   }
   .brand-bar .icon-btn {
-    @apply text-white hover:bg-white/15;
+    @apply text-[#F2F2F2] hover:bg-white/10;
   }
   .glass {
-    @apply bg-white/15 border border-white/25 text-white;
+    @apply bg-transparent border border-[#444] text-[#F2F2F2];
+  }
+  /* nadpis ve stylu Techta: černá kurzíva */
+  .t-head {
+    @apply font-black italic tracking-[-0.01em];
+  }
+  /* červený nadtitulek (eyebrow) */
+  .eyebrow {
+    @apply text-accent font-extrabold uppercase tracking-[0.12em] text-[12px];
   }
   .chip {
-    @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border border-line;
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold uppercase tracking-[0.08em] border border-line;
   }
   .tbl {
     @apply w-full text-sm tnum;
@@ -231,7 +234,7 @@ select {
   --panel: 255 255 255;
   --l-existing: 120 126 136;
   --l-new: 10 12 15;
-  --accent: 14 124 134;
+  --accent: 204 26 29;
   --l-install: 150 40 190;
   color: rgb(10 12 15);
   background: #fff;
