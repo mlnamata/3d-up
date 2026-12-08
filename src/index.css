@@ -4,43 +4,50 @@
 
 /* Vysoce kontrastní technický styl. Světlý režim je laděný pro čitelnost na přímém slunci. */
 :root {
-  --bg: 236 238 241;
+  /* světlý editor: šedý podklad, bílé plovoucí panely, fialový akcent, tyrkys→fialová lišta */
+  --bg: 235 236 240;
   --panel: 255 255 255;
-  --raised: 241 243 246;
-  --line: 190 195 203;
-  --ink: 10 12 15;
-  --mute: 78 84 94;
-  --accent: 214 72 0;
+  --raised: 242 243 245;
+  --line: 218 221 227;
+  --ink: 13 18 22;
+  --mute: 87 96 110;
+  --accent: 125 42 232;
   --accent-ink: 255 255 255;
-  --ok: 0 122 61;
-  --warn: 166 98 0;
-  --bad: 196 22 28;
+  --brand-a: 0 196 204;
+  --brand-b: 125 42 232;
+  --ok: 0 135 72;
+  --warn: 196 102 0;
+  --bad: 214 34 52;
   --paper: 255 255 255;
-  --l-existing: 120 126 136;
-  --l-new: 10 12 15;
-  --l-install: 150 40 190;
-  --grid-minor: 10 12 15 / 0.06;
-  --grid-major: 10 12 15 / 0.14;
+  --l-existing: 128 136 148;
+  --l-new: 13 18 22;
+  --l-install: 0 150 160;
+  --grid-minor: 13 18 22 / 0.05;
+  --grid-major: 13 18 22 / 0.12;
+  --shadow: 0 0 0 1px rgb(64 87 109 / 0.07), 0 2px 12px rgb(53 71 90 / 0.12);
   color-scheme: light;
 }
 .dark {
-  --bg: 10 12 15;
-  --panel: 20 23 28;
-  --raised: 31 35 42;
-  --line: 56 62 72;
-  --ink: 242 244 247;
-  --mute: 156 163 174;
-  --accent: 255 118 40;
-  --accent-ink: 12 12 12;
+  --bg: 24 25 27;
+  --panel: 37 38 41;
+  --raised: 49 51 55;
+  --line: 66 68 74;
+  --ink: 242 243 245;
+  --mute: 168 172 180;
+  --accent: 164 110 255;
+  --accent-ink: 255 255 255;
+  --brand-a: 0 140 150;
+  --brand-b: 96 34 190;
   --ok: 70 205 125;
-  --warn: 245 185 50;
-  --bad: 255 92 92;
-  --paper: 16 19 23;
-  --l-existing: 128 136 148;
-  --l-new: 242 244 247;
-  --l-install: 210 120 255;
+  --warn: 245 175 60;
+  --bad: 255 98 110;
+  --paper: 30 31 34;
+  --l-existing: 130 138 150;
+  --l-new: 242 243 245;
+  --l-install: 40 210 220;
   --grid-minor: 255 255 255 / 0.05;
-  --grid-major: 255 255 255 / 0.12;
+  --grid-major: 255 255 255 / 0.11;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 4px 16px rgb(0 0 0 / 0.45);
   color-scheme: dark;
 }
 
@@ -74,11 +81,16 @@ select {
 @layer components {
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-touch font-semibold text-[15px] leading-none
-      border border-line bg-panel text-ink active:scale-[0.98] transition-[transform,background-color] duration-100
+      border border-line bg-panel text-ink hover:bg-raised active:scale-[0.98] transition-[transform,background-color] duration-100
       disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap;
   }
   .btn-primary {
-    @apply bg-accent text-accent-ink border-accent;
+    @apply bg-accent text-accent-ink border-accent hover:bg-accent/90;
+  }
+  /* zvýrazněná hlavní akce – přechod jako horní lišta */
+  .btn-brand {
+    @apply text-white border-transparent;
+    background: linear-gradient(90deg, rgb(var(--brand-a)), rgb(var(--brand-b)));
   }
   .btn-ghost {
     @apply bg-transparent border-transparent;
@@ -91,20 +103,37 @@ select {
   }
   .icon-btn {
     @apply inline-flex items-center justify-center rounded-lg min-w-touch min-h-touch text-ink
-      border border-transparent active:scale-95 transition-transform duration-100 disabled:opacity-35;
+      border border-transparent hover:bg-raised active:scale-95 transition-[transform,background-color] duration-100 disabled:opacity-35;
   }
   .icon-btn[aria-pressed='true'] {
-    @apply bg-ink text-bg;
+    @apply bg-accent/15 text-accent;
   }
   .field {
-    @apply w-full rounded-lg border border-line bg-panel px-3 min-h-touch text-[16px] text-ink tnum
+    @apply w-full rounded-lg border border-line bg-panel hover:border-mute/60 px-3 min-h-touch text-[16px] text-ink tnum
       focus:border-accent focus:outline-none;
   }
   .label {
     @apply block text-[12px] font-semibold uppercase tracking-wide text-mute mb-1;
   }
   .card {
-    @apply rounded-xl border border-line bg-panel;
+    @apply rounded-xl bg-panel;
+    box-shadow: var(--shadow);
+  }
+  /* plovoucí ovládací prvky nad plátnem */
+  .float {
+    @apply rounded-xl bg-panel;
+    box-shadow: var(--shadow);
+  }
+  /* horní lišta s barevným přechodem */
+  .brand-bar {
+    @apply text-white;
+    background: linear-gradient(90deg, rgb(var(--brand-a)), rgb(var(--brand-b)));
+  }
+  .brand-bar .icon-btn {
+    @apply text-white hover:bg-white/15;
+  }
+  .glass {
+    @apply bg-white/15 border border-white/25 text-white;
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border border-line;
@@ -118,6 +147,31 @@ select {
   .tbl td {
     @apply px-2 py-2 border-b border-line/60 align-top;
   }
+}
+
+/* posuvník přiblížení */
+.zoom-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 4px;
+  background: rgb(var(--line));
+}
+.zoom-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgb(var(--panel));
+  border: 2px solid rgb(var(--accent));
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+}
+.zoom-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--panel));
+  border: 2px solid rgb(var(--accent));
 }
 
 /* ------------------------------------------------------------------ tisk / PDF */
@@ -177,8 +231,8 @@ select {
   --panel: 255 255 255;
   --l-existing: 120 126 136;
   --l-new: 10 12 15;
-  --l-install: 150 40 190;
-  --accent: 214 72 0;
+  --accent: 125 42 232;
+  --l-install: 0 150 160;
   color: rgb(10 12 15);
   background: #fff;
   width: 210mm;

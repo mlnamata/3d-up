@@ -353,7 +353,7 @@ export function StockPlans({ plans, compact }: { plans: StockPlan[]; compact?: b
                 </span>
               ))}
             </div>
-            {pl.oversize.length > 0 && <p className="text-bad text-sm font-semibold mt-2">Na míru (nad obchodní délku): {pl.oversize.map((o) => `${o.name} ${m(o.length, 2)}`).join(', ')}</p>}
+            {pl.oversize.length > 0 && <p className="text-bad text-sm font-semibold mt-2">Na míru (nad obchodní délku): {groupOversize(pl.oversize)}</p>}
           </div>
         );
       })}
@@ -438,4 +438,14 @@ export function BomTable({ result }: { result: ProductionResult }) {
       </table>
     </div>
   );
+}
+
+/** „Krokev L 6,09 m ×13" místo třináctkrát vypsaného stejného dílu. */
+function groupOversize(list: { name: string; length: number }[]): string {
+  const g = new Map<string, number>();
+  for (const o of list) {
+    const k = `${o.name} ${m(o.length, 2)}`;
+    g.set(k, (g.get(k) ?? 0) + 1);
+  }
+  return [...g].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k)).join(', ');
 }

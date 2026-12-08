@@ -57,7 +57,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`bg-panel text-ink border border-line shadow-2xl flex flex-col ${
+        className={`bg-panel text-ink shadow-2xl flex flex-col ${
           side ? 'h-full w-full max-w-[440px] border-y-0 border-r-0' : `rounded-2xl w-full ${wide ? 'max-w-[880px]' : 'max-w-[520px]'} max-h-[92vh]`
         }`}
       >
@@ -142,15 +142,19 @@ export function Segmented<T extends string | number>({
   onChange,
   label,
   size = 'md',
+  variant = 'default',
 }: {
   value: T;
   options: { value: T; label: ReactNode; title?: string }[];
   onChange: (v: T) => void;
   label?: string;
   size?: 'sm' | 'md';
+  /** 'glass' = průhledná varianta pro barevnou horní lištu */
+  variant?: 'default' | 'glass';
 }) {
+  const glass = variant === 'glass';
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg border border-line bg-raised p-0.5 gap-0.5 max-w-full overflow-x-auto">
+    <div role="radiogroup" aria-label={label} className={`inline-flex rounded-lg ${glass ? 'bg-black/15' : 'bg-raised'} p-0.5 gap-0.5 max-w-full overflow-x-auto`}>
       {options.map((o) => (
         <button
           key={String(o.value)}
@@ -159,7 +163,13 @@ export function Segmented<T extends string | number>({
           title={o.title}
           onClick={() => onChange(o.value)}
           className={`rounded-md px-3 ${size === 'sm' ? 'min-h-[36px] text-[13px]' : 'min-h-[44px] text-[14px]'} font-semibold whitespace-nowrap transition-colors ${
-            o.value === value ? 'bg-ink text-bg' : 'text-mute active:bg-line/40'
+            o.value === value
+              ? glass
+                ? 'bg-white text-[rgb(var(--brand-b))] shadow'
+                : 'bg-panel text-accent shadow-[var(--shadow)]'
+              : glass
+                ? 'text-white/85 hover:text-white hover:bg-white/10'
+                : 'text-mute hover:text-ink active:bg-line/40'
           }`}
         >
           {o.label}

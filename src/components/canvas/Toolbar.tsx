@@ -50,35 +50,45 @@ export function Toolbar({ phase }: { phase: Phase }) {
   const tools = phase === 2 ? [TOOLS[4], TOOLS[5], TOOLS[0], ...TOOLS.filter((t) => ![4, 5, 0].includes(TOOLS.indexOf(t)))] : TOOLS;
 
   return (
-    <nav aria-label="Nástroje" className="flex flex-col gap-1 p-1.5 bg-panel border-r border-line w-[76px] shrink-0 overflow-y-auto no-print">
-      {tools.map((t) => (
-        <button
-          key={t.id}
-          aria-pressed={tool === t.id}
-          title={`${t.label} (${t.key})`}
-          onClick={() => setTool(t.id)}
-          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg min-h-[60px] text-[11px] font-semibold transition-colors ${
-            tool === t.id ? 'bg-ink text-bg' : 'text-ink active:bg-raised'
-          } ${t.id === 'dimension' && phase === 2 && tool !== t.id ? 'ring-2 ring-accent ring-inset' : ''}`}
-        >
-          {t.icon}
-          {t.label}
-        </button>
-      ))}
-      <div className="h-px bg-line my-1" />
-      <button className="icon-btn w-full" onClick={undo} disabled={!canUndo} title="Zpět (⌘Z)" aria-label="Zpět">
+    <nav aria-label="Nástroje" className="flex flex-col gap-0.5 px-1.5 py-2 bg-panel border-r border-line w-[80px] shrink-0 overflow-y-auto no-print">
+      {tools.map((t) => {
+        const on = tool === t.id;
+        const hint = t.id === 'dimension' && phase === 2 && !on;
+        return (
+          <button
+            key={t.id}
+            aria-pressed={on}
+            title={`${t.label} (${t.key})`}
+            onClick={() => setTool(t.id)}
+            className={`group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold transition-colors ${on ? 'text-accent' : 'text-mute hover:text-ink'}`}
+          >
+            <span
+              className={`flex items-center justify-center w-11 h-9 rounded-lg transition-colors ${
+                on ? 'bg-accent/15' : hint ? 'ring-2 ring-accent' : 'group-hover:bg-raised group-active:bg-raised'
+              }`}
+            >
+              {t.icon}
+            </span>
+            {t.label}
+          </button>
+        );
+      })}
+      <div className="h-px bg-line mx-2 my-1.5" />
+      <button className="icon-btn w-full text-mute" onClick={undo} disabled={!canUndo} title="Zpět (⌘Z)" aria-label="Zpět">
         <Undo2 size={22} />
       </button>
-      <button className="icon-btn w-full" onClick={redo} disabled={!canRedo} title="Znovu (⇧⌘Z)" aria-label="Znovu">
+      <button className="icon-btn w-full text-mute" onClick={redo} disabled={!canRedo} title="Znovu (⇧⌘Z)" aria-label="Znovu">
         <Redo2 size={22} />
       </button>
-      <div className="h-px bg-line my-1" />
+      <div className="h-px bg-line mx-2 my-1.5" />
       <button
-        className="flex flex-col items-center justify-center gap-0.5 rounded-lg min-h-[60px] text-[11px] font-semibold active:bg-raised"
+        className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
         onClick={() => set('dialog', { kind: 'templates' })}
         title="Knihovna šablon"
       >
-        <LayoutTemplate size={22} />
+        <span className="flex items-center justify-center w-11 h-9 rounded-lg btn-brand">
+          <LayoutTemplate size={20} />
+        </span>
         Šablony
       </button>
     </nav>
@@ -129,20 +139,20 @@ export function CanvasBar({ profession }: { profession: Profession }) {
     </button>
   );
   return (
-    <div className="absolute top-2 left-2 right-2 flex items-start justify-between gap-2 pointer-events-none no-print">
+    <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none no-print">
       <div className="pointer-events-auto flex items-center gap-2 flex-wrap min-w-0">
         {s.tool === 'rect' && (
-          <div className="card p-1 shadow-lg">
+          <div className="float p-1">
             <Segmented size="sm" label="Typ obdélníku" value={s.rectKind} options={RECT_KINDS[profession]} onChange={(v) => s.set('rectKind', v)} />
           </div>
         )}
         {s.tool === 'line' && (
-          <div className="card p-1 shadow-lg">
+          <div className="float p-1">
             <Segmented size="sm" label="Typ čáry" value={s.lineKind} options={LINE_KINDS[profession]} onChange={(v) => s.set('lineKind', v)} />
           </div>
         )}
         {s.tool === 'divider' && (
-          <div className="card p-1 shadow-lg">
+          <div className="float p-1">
             <Segmented
               size="sm"
               label="Směr příčky"
@@ -155,10 +165,10 @@ export function CanvasBar({ profession }: { profession: Profession }) {
             />
           </div>
         )}
-        {s.tool === 'dimension' && <div className="card px-3 py-2 shadow-lg text-sm font-semibold">Klepni na čáru / hranu → rozměr · uvnitř niky → 3 body</div>}
-        {s.tool === 'select' && <div className="card px-3 py-2 shadow-lg text-sm text-mute hidden xl:block">Dvojklep na prvek = rozdělit na N dílů</div>}
+        {s.tool === 'dimension' && <div className="float px-3 py-2.5 text-sm font-semibold">Klepni na čáru / hranu → rozměr · uvnitř niky → 3 body</div>}
+        {s.tool === 'select' && <div className="float px-3 py-2.5 text-sm text-mute hidden xl:block">Dvojklep na prvek = rozdělit na N dílů</div>}
       </div>
-      <div className="pointer-events-auto card p-1 shadow-lg flex items-center gap-0.5 shrink-0">
+      <div className="pointer-events-auto float p-1 flex items-center gap-0.5 shrink-0">
         {toggle('snapGrid', 'Přichytit k mřížce (G)', <Grid3x3 size={20} />)}
         {toggle('snapPoints', 'Přichytit k bodům', <Magnet size={20} />)}
         {toggle('ortho', 'Ortho 0°/45°/90° (O)', <Move3d size={20} />)}
@@ -171,22 +181,34 @@ export function CanvasBar({ profession }: { profession: Profession }) {
   );
 }
 
-export function ZoomControls() {
+/** Zoom vpravo dole jako v grafických editorech: posuvník (logaritmicky) + měřítko + celý výkres. */
+export function ZoomControls({ besidePanelToggle = false }: { besidePanelToggle?: boolean }) {
   const s = useCanvas();
   const c = { x: s.viewport.w / 2, y: s.viewport.h / 2 };
+  const lg = Math.log10(s.view.scale);
   return (
-    <div className="absolute bottom-3 left-3 card shadow-lg flex items-center p-1 no-print">
-      <button className="icon-btn" onClick={() => s.zoomAt(c, 1 / 1.3)} aria-label="Oddálit" title="Oddálit">
-        <ZoomOut size={20} />
+    <div className={`absolute bottom-3 ${besidePanelToggle ? 'right-[68px]' : 'right-3'} float flex items-center gap-1 p-1 pl-2 no-print`}>
+      <button className="icon-btn min-w-[40px] min-h-[40px]" onClick={() => s.zoomAt(c, 1 / 1.3)} aria-label="Oddálit" title="Oddálit">
+        <ZoomOut size={18} />
       </button>
-      <span className="text-xs font-semibold tnum w-16 text-center text-mute" title="Měřítko obrazovky">
+      <input
+        type="range"
+        className="zoom-range w-28 hidden md:block"
+        min={-2}
+        max={0.7}
+        step={0.01}
+        value={Math.min(0.7, Math.max(-2, lg))}
+        onChange={(e) => s.zoomAt(c, Math.pow(10, Number(e.target.value)) / s.view.scale)}
+        aria-label="Přiblížení"
+      />
+      <button className="icon-btn min-w-[40px] min-h-[40px]" onClick={() => s.zoomAt(c, 1.3)} aria-label="Přiblížit" title="Přiblížit">
+        <ZoomIn size={18} />
+      </button>
+      <span className="text-xs font-semibold tnum min-w-[52px] text-center text-ink" title="Měřítko obrazovky">
         1:{Math.max(1, Math.round(3.78 / s.view.scale))}
       </span>
-      <button className="icon-btn" onClick={() => s.zoomAt(c, 1.3)} aria-label="Přiblížit" title="Přiblížit">
-        <ZoomIn size={20} />
-      </button>
-      <button className="icon-btn" onClick={() => s.fit()} aria-label="Celý výkres" title="Celý výkres (0)">
-        <Maximize size={20} />
+      <button className="icon-btn min-w-[40px] min-h-[40px]" onClick={() => s.fit()} aria-label="Celý výkres" title="Celý výkres (0)">
+        <Maximize size={18} />
       </button>
     </div>
   );

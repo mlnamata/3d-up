@@ -332,7 +332,9 @@ function Dims({ e, T, s, opts }: { e: Entity; T: (p: Vec) => Vec; s: number; opt
   if (cols.length > 2)
     for (let i = 0; i < cols.length - 1; i++) {
       const cw = (cols[i + 1] - cols[i]) * s;
-      if (cw > 44) out.push(<text key={`c${i}`} x={p.x + (cols[i] + cols[i + 1]) * s * 0.5} y={p.y + h + 16} fontSize={11} textAnchor="middle" fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{num(Math.round(cols[i + 1] - cols[i]))}</text>);
+      // půdorysná linka: popisky uvnitř u čela (venku by kolidovaly s navazující linkou do L)
+      const cy = e.kind === 'cabinet' && e.cabinet?.view === 'plan' && h > 40 ? p.y + h - 8 : p.y + h + 16;
+      if (cw > 44) out.push(<text key={`c${i}`} x={p.x + (cols[i] + cols[i + 1]) * s * 0.5} y={cy} fontSize={11} textAnchor="middle" fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{num(Math.round(cols[i + 1] - cols[i]))}</text>);
     }
   const rows = rowBounds(e);
   if (rows.length > 2 && e.kind !== 'cabinet')
