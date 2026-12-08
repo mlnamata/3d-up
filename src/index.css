@@ -1,0 +1,189 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Vysoce kontrastní technický styl. Světlý režim je laděný pro čitelnost na přímém slunci. */
+:root {
+  --bg: 236 238 241;
+  --panel: 255 255 255;
+  --raised: 241 243 246;
+  --line: 190 195 203;
+  --ink: 10 12 15;
+  --mute: 78 84 94;
+  --accent: 214 72 0;
+  --accent-ink: 255 255 255;
+  --ok: 0 122 61;
+  --warn: 166 98 0;
+  --bad: 196 22 28;
+  --paper: 255 255 255;
+  --l-existing: 120 126 136;
+  --l-new: 10 12 15;
+  --l-install: 150 40 190;
+  --grid-minor: 10 12 15 / 0.06;
+  --grid-major: 10 12 15 / 0.14;
+  color-scheme: light;
+}
+.dark {
+  --bg: 10 12 15;
+  --panel: 20 23 28;
+  --raised: 31 35 42;
+  --line: 56 62 72;
+  --ink: 242 244 247;
+  --mute: 156 163 174;
+  --accent: 255 118 40;
+  --accent-ink: 12 12 12;
+  --ok: 70 205 125;
+  --warn: 245 185 50;
+  --bad: 255 92 92;
+  --paper: 16 19 23;
+  --l-existing: 128 136 148;
+  --l-new: 242 244 247;
+  --l-install: 210 120 255;
+  --grid-minor: 255 255 255 / 0.05;
+  --grid-major: 255 255 255 / 0.12;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+input,
+textarea,
+select {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-touch font-semibold text-[15px] leading-none
+      border border-line bg-panel text-ink active:scale-[0.98] transition-[transform,background-color] duration-100
+      disabled:opacity-40 disabled:pointer-events-none whitespace-nowrap;
+  }
+  .btn-primary {
+    @apply bg-accent text-accent-ink border-accent;
+  }
+  .btn-ghost {
+    @apply bg-transparent border-transparent;
+  }
+  .btn-danger {
+    @apply text-bad border-bad/50;
+  }
+  .btn-sm {
+    @apply min-h-[40px] px-3 text-sm;
+  }
+  .icon-btn {
+    @apply inline-flex items-center justify-center rounded-lg min-w-touch min-h-touch text-ink
+      border border-transparent active:scale-95 transition-transform duration-100 disabled:opacity-35;
+  }
+  .icon-btn[aria-pressed='true'] {
+    @apply bg-ink text-bg;
+  }
+  .field {
+    @apply w-full rounded-lg border border-line bg-panel px-3 min-h-touch text-[16px] text-ink tnum
+      focus:border-accent focus:outline-none;
+  }
+  .label {
+    @apply block text-[12px] font-semibold uppercase tracking-wide text-mute mb-1;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-panel;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold border border-line;
+  }
+  .tbl {
+    @apply w-full text-sm tnum;
+  }
+  .tbl th {
+    @apply text-left text-[11px] uppercase tracking-wide text-mute font-semibold px-2 py-2 border-b border-line sticky top-0 bg-panel;
+  }
+  .tbl td {
+    @apply px-2 py-2 border-b border-line/60 align-top;
+  }
+}
+
+/* ------------------------------------------------------------------ tisk / PDF */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+@media print {
+  html,
+  body {
+    height: auto !important;
+    background: #fff !important;
+  }
+  /* aplikace se netiskne – tiskne se jen náhled exportu (portál mimo #root) */
+  #root {
+    display: none !important;
+  }
+  .print-host {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .print-root {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    width: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    break-after: page;
+  }
+  .sheet:last-child {
+    break-after: auto;
+  }
+  .avoid-break {
+    break-inside: avoid;
+  }
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* A4 list v náhledu exportu – vždy světlý (papír) */
+.sheet {
+  --ink: 10 12 15;
+  --mute: 78 84 94;
+  --line: 190 195 203;
+  --panel: 255 255 255;
+  --l-existing: 120 126 136;
+  --l-new: 10 12 15;
+  --l-install: 150 40 190;
+  --accent: 214 72 0;
+  color: rgb(10 12 15);
+  background: #fff;
+  width: 210mm;
+  min-height: 297mm;
+  padding: 14mm;
+  margin: 0 auto 16px;
+  box-shadow: 0 2px 16px rgb(0 0 0 / 0.25);
+}

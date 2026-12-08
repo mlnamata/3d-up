@@ -1,0 +1,193 @@
+import type { ReactNode } from 'react';
+import {
+  MousePointer2,
+  Slash,
+  Square,
+  SeparatorVertical,
+  Eraser,
+  Ruler,
+  MapPin,
+  Hand,
+  Undo2,
+  Redo2,
+  LayoutTemplate,
+  Grid3x3,
+  Magnet,
+  Move3d,
+  Tags,
+  DoorOpen,
+  Layers3,
+  ZoomIn,
+  ZoomOut,
+  Maximize,
+  SeparatorHorizontal,
+} from 'lucide-react';
+import { useCanvas, type Tool } from '../../store/canvasStore';
+import type { LineKind, Phase, Profession, RectKind } from '../../types';
+import { Segmented } from '../ui';
+
+const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode; phases: Phase[] }[] = [
+  { id: 'select', label: 'Výběr', key: 'V', icon: <MousePointer2 size={22} />, phases: [1, 2] },
+  { id: 'line', label: 'Čára', key: 'L', icon: <Slash size={22} />, phases: [1, 2] },
+  { id: 'rect', label: 'Obdélník', key: 'R', icon: <Square size={22} />, phases: [1, 2] },
+  { id: 'divider', label: 'Příčka', key: 'P', icon: <SeparatorVertical size={22} />, phases: [1, 2] },
+  { id: 'dimension', label: 'Kótovat', key: 'K', icon: <Ruler size={22} />, phases: [1, 2] },
+  { id: 'pin', label: 'Fotopin', key: 'F', icon: <MapPin size={22} />, phases: [1, 2] },
+  { id: 'eraser', label: 'Guma', key: 'E', icon: <Eraser size={22} />, phases: [1, 2] },
+  { id: 'pan', label: 'Posun', key: 'H', icon: <Hand size={22} />, phases: [1, 2] },
+];
+
+export function Toolbar({ phase }: { phase: Phase }) {
+  const tool = useCanvas((s) => s.tool);
+  const setTool = useCanvas((s) => s.setTool);
+  const undo = useCanvas((s) => s.undo);
+  const redo = useCanvas((s) => s.redo);
+  const canUndo = useCanvas((s) => s.past.length > 0);
+  const canRedo = useCanvas((s) => s.future.length > 0);
+  const set = useCanvas((s) => s.set);
+
+  // ve fázi zaměření je kótování první volbou
+  const tools = phase === 2 ? [TOOLS[4], TOOLS[5], TOOLS[0], ...TOOLS.filter((t) => ![4, 5, 0].includes(TOOLS.indexOf(t)))] : TOOLS;
+
+  return (
+    <nav aria-label="Nástroje" className="flex flex-col gap-1 p-1.5 bg-panel border-r border-line w-[76px] shrink-0 overflow-y-auto no-print">
+      {tools.map((t) => (
+        <button
+          key={t.id}
+          aria-pressed={tool === t.id}
+          title={`${t.label} (${t.key})`}
+          onClick={() => setTool(t.id)}
+          className={`flex flex-col items-center justify-center gap-0.5 rounded-lg min-h-[60px] text-[11px] font-semibold transition-colors ${
+            tool === t.id ? 'bg-ink text-bg' : 'text-ink active:bg-raised'
+          } ${t.id === 'dimension' && phase === 2 && tool !== t.id ? 'ring-2 ring-accent ring-inset' : ''}`}
+        >
+          {t.icon}
+          {t.label}
+        </button>
+      ))}
+      <div className="h-px bg-line my-1" />
+      <button className="icon-btn w-full" onClick={undo} disabled={!canUndo} title="Zpět (⌘Z)" aria-label="Zpět">
+        <Undo2 size={22} />
+      </button>
+      <button className="icon-btn w-full" onClick={redo} disabled={!canRedo} title="Znovu (⇧⌘Z)" aria-label="Znovu">
+        <Redo2 size={22} />
+      </button>
+      <div className="h-px bg-line my-1" />
+      <button
+        className="flex flex-col items-center justify-center gap-0.5 rounded-lg min-h-[60px] text-[11px] font-semibold active:bg-raised"
+        onClick={() => set('dialog', { kind: 'templates' })}
+        title="Knihovna šablon"
+      >
+        <LayoutTemplate size={22} />
+        Šablony
+      </button>
+    </nav>
+  );
+}
+
+const RECT_KINDS: Record<Profession, { value: RectKind; label: string }[]> = {
+  joiner: [
+    { value: 'cabinet', label: 'Skříň' },
+    { value: 'niche', label: 'Nika' },
+    { value: 'obstacle', label: 'Překážka' },
+    { value: 'generic', label: 'Obecný' },
+  ],
+  carpenter: [
+    { value: 'generic', label: 'Obecný' },
+    { value: 'obstacle', label: 'Překážka' },
+  ],
+  builder: [
+    { value: 'wall', label: 'Stěna / plocha' },
+    { value: 'opening', label: 'Otvor' },
+    { value: 'obstacle', label: 'Překážka' },
+    { value: 'generic', label: 'Obecný' },
+  ],
+};
+
+const LINE_KINDS: Record<Profession, { value: LineKind; label: string }[]> = {
+  joiner: [
+    { value: 'generic', label: 'Obecná' },
+    { value: 'wall', label: 'Stěna' },
+  ],
+  carpenter: [
+    { value: 'beam', label: 'Trám / prvek krovu' },
+    { value: 'generic', label: 'Obecná' },
+    { value: 'wall', label: 'Zeď' },
+  ],
+  builder: [
+    { value: 'generic', label: 'Obecná' },
+    { value: 'wall', label: 'Stěna' },
+  ],
+};
+
+/** Kontextová lišta nahoře na plátně – volby nástroje + přepínače přichytávání a zobrazení. */
+export function CanvasBar({ profession }: { profession: Profession }) {
+  const s = useCanvas();
+  const toggle = (k: 'snapGrid' | 'snapPoints' | 'ortho' | 'showDims' | 'showCollisions' | 'showModules', label: string, icon: ReactNode) => (
+    <button key={k} className="icon-btn" aria-pressed={s[k]} onClick={() => s.set(k, !s[k])} title={label} aria-label={label}>
+      {icon}
+    </button>
+  );
+  return (
+    <div className="absolute top-2 left-2 right-2 flex items-start justify-between gap-2 pointer-events-none no-print">
+      <div className="pointer-events-auto flex items-center gap-2 flex-wrap min-w-0">
+        {s.tool === 'rect' && (
+          <div className="card p-1 shadow-lg">
+            <Segmented size="sm" label="Typ obdélníku" value={s.rectKind} options={RECT_KINDS[profession]} onChange={(v) => s.set('rectKind', v)} />
+          </div>
+        )}
+        {s.tool === 'line' && (
+          <div className="card p-1 shadow-lg">
+            <Segmented size="sm" label="Typ čáry" value={s.lineKind} options={LINE_KINDS[profession]} onChange={(v) => s.set('lineKind', v)} />
+          </div>
+        )}
+        {s.tool === 'divider' && (
+          <div className="card p-1 shadow-lg">
+            <Segmented
+              size="sm"
+              label="Směr příčky"
+              value={s.dividerAxis}
+              options={[
+                { value: 'x', label: <span className="inline-flex items-center gap-1"><SeparatorVertical size={16} />Svislá</span> },
+                { value: 'y', label: <span className="inline-flex items-center gap-1"><SeparatorHorizontal size={16} />Vodorovná (police)</span> },
+              ]}
+              onChange={(v) => s.set('dividerAxis', v)}
+            />
+          </div>
+        )}
+        {s.tool === 'dimension' && <div className="card px-3 py-2 shadow-lg text-sm font-semibold">Klepni na čáru / hranu → rozměr · uvnitř niky → 3 body</div>}
+        {s.tool === 'select' && <div className="card px-3 py-2 shadow-lg text-sm text-mute hidden xl:block">Dvojklep na prvek = rozdělit na N dílů</div>}
+      </div>
+      <div className="pointer-events-auto card p-1 shadow-lg flex items-center gap-0.5 shrink-0">
+        {toggle('snapGrid', 'Přichytit k mřížce (G)', <Grid3x3 size={20} />)}
+        {toggle('snapPoints', 'Přichytit k bodům', <Magnet size={20} />)}
+        {toggle('ortho', 'Ortho 0°/45°/90° (O)', <Move3d size={20} />)}
+        <div className="w-px h-8 bg-line mx-0.5" />
+        {toggle('showDims', 'Zobrazit kóty', <Tags size={20} />)}
+        {profession === 'joiner' && toggle('showCollisions', 'Kontrola kolizí otevírání', <DoorOpen size={20} />)}
+        {profession === 'builder' && toggle('showModules', 'Rozvržení modulů (desky, zdivo, obklad)', <Layers3 size={20} />)}
+      </div>
+    </div>
+  );
+}
+
+export function ZoomControls() {
+  const s = useCanvas();
+  const c = { x: s.viewport.w / 2, y: s.viewport.h / 2 };
+  return (
+    <div className="absolute bottom-3 left-3 card shadow-lg flex items-center p-1 no-print">
+      <button className="icon-btn" onClick={() => s.zoomAt(c, 1 / 1.3)} aria-label="Oddálit" title="Oddálit">
+        <ZoomOut size={20} />
+      </button>
+      <span className="text-xs font-semibold tnum w-16 text-center text-mute" title="Měřítko obrazovky">
+        1:{Math.max(1, Math.round(3.78 / s.view.scale))}
+      </span>
+      <button className="icon-btn" onClick={() => s.zoomAt(c, 1.3)} aria-label="Přiblížit" title="Přiblížit">
+        <ZoomIn size={20} />
+      </button>
+      <button className="icon-btn" onClick={() => s.fit()} aria-label="Celý výkres" title="Celý výkres (0)">
+        <Maximize size={20} />
+      </button>
+    </div>
+  );
+}

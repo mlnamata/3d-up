@@ -1,0 +1,334 @@
+import { Copy, Trash2, Lock, Unlock, Ruler, Scissors, MapPin, MousePointerClick } from 'lucide-react';
+import { useCanvas, updateEntity, removeEntity } from '../../store/canvasStore';
+import { useProjects } from '../../store/projectStore';
+import type { BeamProps, BeamRole, CabinetProps, Entity, FrontType, JointType, LayerId, LineEntity, RectEntity, RectKind, WallProps } from '../../types';
+import { LAYERS } from '../../types';
+import { Field, NumField, Section, Segmented, Select, Switch, Empty } from '../ui';
+import { resizeFronts } from '../../canvas/constraints';
+import { columnBounds, dist, inclination, rowBounds } from '../../lib/geometry';
+import { mm, num, deg } from '../../lib/format';
+import { SHEETS, BLOCKS } from '../../data/materials';
+import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
+import { analyzeNiche } from '../../engines/niche';
+import { JOINT_NAMES } from '../../engines/carpenter';
+import { uid } from '../../lib/id';
+
+const FRONTS: { value: FrontType; label: string }[] = [
+  { value: 'none', label: 'Bez čela (otevřené)' },
+  { value: 'door-l', label: 'Dvířka – panty vlevo' },
+  { value: 'door-r', label: 'Dvířka – panty vpravo' },
+  { value: 'door-double', label: 'Dvoukřídlá dvířka' },
+  { value: 'drawers-2', label: '2 šuplíky' },
+  { value: 'drawers-3', label: '3 šuplíky' },
+  { value: 'drawers-4', label: '4 šuplíky' },
+];
+
+const ROLES: BeamRole[] = ['krokev', 'pozednice', 'vaznice', 'kleština', 'sloupek', 'vzpěra', 'pásek', 'trám', 'práh'];
+const JOINTS = Object.entries(JOINT_NAMES).map(([value, label]) => ({ value: value as JointType, label }));
+
+const RECT_KINDS: { value: RectKind; label: string }[] = [
+  { value: 'generic', label: 'Obecný obdélník' },
+  { value: 'cabinet', label: 'Skříň / korpus' },
+  { value: 'niche', label: 'Nika (zaměřovaný prostor)' },
+  { value: 'wall', label: 'Stěna / plocha' },
+  { value: 'opening', label: 'Otvor (okno, dveře)' },
+  { value: 'obstacle', label: 'Překážka (radiátor, parapet…)' },
+];
+
+export function Inspector() {
+  const sel = useCanvas((s) => s.drawing.entities.find((e) => e.id === s.selection));
+  const pinId = useCanvas((s) => s.selectedPin);
+  const pin = useCanvas((s) => s.drawing.pins.find((p) => p.id === s.selectedPin));
+
+  if (pin)
+    return (
+      <div className="p-4">
+        <button className="btn w-full" onClick={() => useCanvas.getState().set('dialog', { kind: 'pin', id: pinId! })}>
+          <MapPin size={18} /> Otevřít pin ({pin.kind === 'photo' ? 'foto' : pin.kind === 'audio' ? 'hlas' : 'poznámka'})
+        </button>
+        {pin.media && pin.kind === 'photo' && <img src={pin.media} alt="" className="mt-3 rounded-lg border border-line" />}
+        {pin.note && <p className="mt-2 text-sm">{pin.note}</p>}
+      </div>
+    );
+  if (!sel) return <Empty icon={<MousePointerClick size={36} />} title="Nic není vybráno" text="Klepni na prvek ve výkresu. Dvojklepem ho rozdělíš na N stejných dílů." />;
+
+  const commit = (fn: (e: Entity) => Entity) => useCanvas.getState().commit((d) => updateEntity(d, sel.id, fn));
+  return (
+    <div className="px-4 pb-6">
+      <Section title="Prvek">
+        <div className="space-y-3">
+          <Field label="Popisek">
+            <input className="field" value={sel.label ?? ''} placeholder="např. Skříň do předsíně" onChange={(e) => useCanvas.getState().live((d) => updateEntity(d, sel.id, (x) => ({ ...x, label: e.target.value })))} onFocus={() => useCanvas.getState().begin()} />
+          </Field>
+          <Select<LayerId> label="Vrstva" value={sel.layer} options={LAYERS.map((l) => ({ value: l.id, label: l.name }))} onChange={(v) => commit((x) => ({ ...x, layer: v }))} />
+          {sel.type === 'rect' && (
+            <Select<RectKind>
+              label="Typ"
+              value={sel.kind}
+              options={RECT_KINDS}
+              onChange={(v) =>
+                commit((x) => {
+                  const r = x as RectEntity;
+                  return {
+                    ...r,
+                    kind: v,
+                    cabinet: v === 'cabinet' ? r.cabinet ?? defaultCabinet({ fronts: resizeFronts([], r.splitsX.length + 1) }) : r.cabinet,
+                    wall: v === 'wall' ? r.wall ?? defaultWall() : r.wall,
+                    opening: v === 'opening' ? r.opening ?? { type: 'window' } : r.opening,
+                    niche: v === 'niche' ? r.niche ?? emptyNiche() : r.niche,
+                  };
+                })
+              }
+            />
+          )}
+          {sel.type === 'line' && (
+            <Segmented
+              label="Typ čáry"
+              value={sel.kind}
+              options={[{ value: 'generic', label: 'Obecná' }, { value: 'wall', label: 'Stěna' }, { value: 'beam', label: 'Trám' }]}
+              onChange={(v) => commit((x) => ({ ...(x as LineEntity), kind: v, beam: v === 'beam' ? (x as LineEntity).beam ?? defaultBeam() : (x as LineEntity).beam }))}
+            />
+          )}
+        </div>
+      </Section>
+      {sel.type === 'line' ? <LineDims l={sel} /> : <RectDims r={sel} />}
+      {sel.type === 'line' && sel.kind === 'beam' && sel.beam && <BeamPanel l={sel} commit={commit} />}
+      {sel.type === 'rect' && sel.kind === 'cabinet' && sel.cabinet && <CabinetPanel r={sel} commit={commit} />}
+      {sel.type === 'rect' && sel.kind === 'wall' && sel.wall && <WallPanel r={sel} commit={commit} />}
+      {sel.type === 'rect' && sel.kind === 'opening' && (
+        <Section title="Otvor">
+          <Segmented label="Typ otvoru" value={sel.opening?.type ?? 'window'} options={[{ value: 'window', label: 'Okno' }, { value: 'door', label: 'Dveře' }]} onChange={(v) => commit((x) => ({ ...(x as RectEntity), opening: { type: v } }))} />
+        </Section>
+      )}
+      {sel.type === 'rect' && sel.kind === 'niche' && <NichePanel r={sel} />}
+      <Section title="Akce">
+        <div className="grid grid-cols-2 gap-2">
+          <button className="btn btn-sm" onClick={() => useCanvas.getState().set('dialog', { kind: 'divide', id: sel.id })}>
+            <Scissors size={16} /> Rozdělit
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              const copy: Entity =
+                sel.type === 'line'
+                  ? { ...sel, id: uid('l_'), a: { x: sel.a.x + 300, y: sel.a.y + 300 }, b: { x: sel.b.x + 300, y: sel.b.y + 300 }, dim: undefined }
+                  : { ...sel, id: uid('r_'), x: sel.x + sel.w + 300, dimW: undefined, dimH: undefined };
+              useCanvas.getState().commit((d) => ({ ...d, entities: [...d.entities, copy] }));
+              useCanvas.getState().select(copy.id);
+            }}
+          >
+            <Copy size={16} /> Duplikovat
+          </button>
+          <button
+            className="btn btn-sm btn-danger col-span-2"
+            onClick={() => {
+              useCanvas.getState().commit((d) => removeEntity(d, sel.id));
+              useCanvas.getState().select(null);
+            }}
+          >
+            <Trash2 size={16} /> Smazat
+          </button>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ kóty */
+
+function DimRow({ label, value, dim, onEdit, onToggleLock }: { label: string; value: number; dim?: { locked: boolean; source: string }; onEdit: () => void; onToggleLock: () => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button className="flex-1 flex items-center justify-between rounded-lg border border-line px-3 min-h-touch active:bg-raised" onClick={onEdit}>
+        <span className="text-sm text-mute">{label}</span>
+        <span className={`tnum font-bold ${dim ? 'text-accent' : 'text-warn'}`}>
+          {dim ? '' : '≈ '}
+          {mm(value)}
+        </span>
+      </button>
+      <button className="icon-btn border-line" title={dim?.locked ? 'Odemknout kótu' : 'Zamknout kótu'} aria-label={dim?.locked ? 'Odemknout kótu' : 'Zamknout kótu'} onClick={onToggleLock} disabled={!dim}>
+        {dim?.locked ? <Lock size={18} /> : <Unlock size={18} />}
+      </button>
+    </div>
+  );
+}
+
+function LineDims({ l }: { l: LineEntity }) {
+  const L = dist(l.a, l.b);
+  return (
+    <Section title="Rozměr" action={<span className="text-xs text-mute">{l.dim?.source === 'laser' ? 'z dálkoměru' : l.dim ? 'zadáno' : 'neokótováno'}</span>}>
+      <DimRow
+        label="Délka"
+        value={L}
+        dim={l.dim}
+        onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: l.id })}
+        onToggleLock={() => useCanvas.getState().commit((d) => updateEntity(d, l.id, (x) => ({ ...(x as LineEntity), dim: l.dim ? { ...l.dim, locked: !l.dim.locked } : undefined })))}
+      />
+      <p className="text-xs text-mute mt-2">Sklon {deg(inclination(l.a, l.b))}</p>
+    </Section>
+  );
+}
+
+function RectDims({ r }: { r: RectEntity }) {
+  const toggle = (k: 'dimW' | 'dimH') => useCanvas.getState().commit((d) => updateEntity(d, r.id, (x) => ({ ...x, [k]: r[k] ? { ...r[k]!, locked: !r[k]!.locked } : undefined })));
+  const cols = columnBounds(r);
+  const rows = rowBounds(r);
+  return (
+    <Section title="Rozměry">
+      <div className="space-y-2">
+        <DimRow label="Šířka" value={r.w} dim={r.dimW} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'w' })} onToggleLock={() => toggle('dimW')} />
+        <DimRow label="Výška / hloubka" value={r.h} dim={r.dimH} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'h' })} onToggleLock={() => toggle('dimH')} />
+      </div>
+      {cols.length > 2 && (
+        <div className="mt-3">
+          <span className="label">Sekce (svisle)</span>
+          <div className="flex flex-wrap gap-1">
+            {cols.slice(0, -1).map((c, i) => (
+              <span key={i} className="chip tnum">{num(Math.round(cols[i + 1] - c))}</span>
+            ))}
+          </div>
+        </div>
+      )}
+      {rows.length > 2 && (
+        <div className="mt-2">
+          <span className="label">Pole (vodorovně)</span>
+          <div className="flex flex-wrap gap-1">
+            {rows.slice(0, -1).map((c, i) => (
+              <span key={i} className="chip tnum">{num(Math.round(rows[i + 1] - c))}</span>
+            ))}
+          </div>
+        </div>
+      )}
+      {(r.splitsX.length > 0 || r.splitsY.length > 0) && (
+        <button className="btn btn-sm mt-3 w-full" onClick={() => useCanvas.getState().commit((d) => updateEntity(d, r.id, (x) => ({ ...(x as RectEntity), splitsX: [], splitsY: [] })))}>
+          Odstranit všechny příčky
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function NichePanel({ r }: { r: RectEntity }) {
+  const s = useProjects((x) => x.current?.settings.joiner);
+  const a = analyzeNiche(r.niche, s?.assemblyGap ?? 5, s?.blendOverlap ?? 10);
+  return (
+    <Section title="Měření ve 3 bodech">
+      <button className="btn w-full" onClick={() => useCanvas.getState().set('dialog', { kind: 'niche', id: r.id })}>
+        <Ruler size={18} /> {a.complete ? 'Upravit měření' : 'Změřit ve 3 bodech'}
+      </button>
+      {a.minW && (
+        <p className="text-sm mt-2 tnum">
+          Výroba: <b>{mm(a.prodW ?? 0)}</b> × <b>{mm(a.prodH ?? 0)}</b> · lišta {mm(a.blendSide ?? 0)}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ truhlář */
+
+function CabinetPanel({ r, commit }: { r: RectEntity; commit: (fn: (e: Entity) => Entity) => void }) {
+  const c = r.cabinet!;
+  const set = (p: Partial<CabinetProps>) => commit((x) => ({ ...(x as RectEntity), cabinet: { ...c, ...p } }));
+  const plan = c.view === 'plan';
+  const vertical = plan && (c.frontSide === 'left' || c.frontSide === 'right');
+  const sections = (vertical ? rowBounds(r) : columnBounds(r)).length - 1;
+  const fronts = resizeFronts(c.fronts, sections);
+  return (
+    <Section title="Skříň">
+      <div className="space-y-3">
+        <Segmented label="Pohled" value={c.view} options={[{ value: 'front', label: 'Pohled zepředu' }, { value: 'plan', label: 'Půdorys' }]} onChange={(v) => set({ view: v })} />
+        <div className="grid grid-cols-2 gap-2">
+          {plan ? <NumField label="Výška korpusu" value={c.height} onChange={(v) => set({ height: v })} min={100} /> : <NumField label="Hloubka" value={c.depth} onChange={(v) => set({ depth: v })} min={100} />}
+          <NumField label="Sokl" value={c.plinth} onChange={(v) => set({ plinth: v })} min={0} />
+        </div>
+        {plan && (
+          <Segmented size="sm" label="Strana čela" value={c.frontSide} options={[{ value: 'bottom', label: 'Dole' }, { value: 'top', label: 'Nahoře' }, { value: 'left', label: 'Vlevo' }, { value: 'right', label: 'Vpravo' }]} onChange={(v) => set({ frontSide: v, fronts: resizeFronts(c.fronts, ((v === 'left' || v === 'right') ? rowBounds(r) : columnBounds(r)).length - 1) })} />
+        )}
+        <Select label="Materiál korpusu" value={c.materialId} options={SHEETS.filter((m) => m.thickness > 10).map((m) => ({ value: m.id, label: m.name }))} onChange={(v) => set({ materialId: v })} />
+        <Segmented label="Směr let na čelech" value={c.grain} options={[{ value: 'vertical', label: 'Svisle ↕' }, { value: 'horizontal', label: 'Vodorovně ↔' }]} onChange={(v) => set({ grain: v })} />
+        <div className="grid grid-cols-2 gap-2">
+          <Select label="Hrana pohledová" value={String(c.edgeVisible)} options={['0.5', '1', '2'].map((v) => ({ value: v, label: `ABS ${v.replace('.', ',')} mm` }))} onChange={(v) => set({ edgeVisible: Number(v) as CabinetProps['edgeVisible'] })} />
+          <Select label="Hrana skrytá" value={String(c.edgeHidden)} options={['0', '0.5', '1', '2'].map((v) => ({ value: v, label: v === '0' ? 'bez hrany' : `ABS ${v.replace('.', ',')} mm` }))} onChange={(v) => set({ edgeHidden: Number(v) as CabinetProps['edgeHidden'] })} />
+        </div>
+        {!plan && <Switch checked={c.fitToNiche} onChange={(v) => set({ fitToNiche: v })} label="Dosadit do niky (spáry + 3bodové měření)" />}
+        <div>
+          <span className="label">Čela po sekcích {plan ? '(moduly)' : ''}</span>
+          <div className="space-y-1.5">
+            {fronts.map((f, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="chip tnum w-9 justify-center">{i + 1}</span>
+                <select className="field min-h-[42px] py-1" value={f} onChange={(e) => set({ fronts: fronts.map((x, j) => (j === i ? (e.target.value as FrontType) : x)) })} aria-label={`Čelo sekce ${i + 1}`}>
+                  {FRONTS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ tesař */
+
+function BeamPanel({ l, commit }: { l: LineEntity; commit: (fn: (e: Entity) => Entity) => void }) {
+  const b = l.beam!;
+  const set = (p: Partial<BeamProps>) => commit((x) => ({ ...(x as LineEntity), beam: { ...b, ...p } }));
+  return (
+    <Section title="Tesařský prvek">
+      <div className="space-y-3">
+        <Select<BeamRole> label="Role" value={b.role} options={ROLES.map((r) => ({ value: r, label: r.charAt(0).toUpperCase() + r.slice(1) }))} onChange={(v) => set({ role: v })} />
+        <div className="grid grid-cols-3 gap-2">
+          <NumField label="Šířka b" value={b.b} onChange={(v) => set({ b: v })} min={10} />
+          <NumField label="Výška h" value={b.h} onChange={(v) => set({ h: v })} min={10} />
+          <NumField label="Počet" unit="ks" value={b.qty} onChange={(v) => set({ qty: Math.max(1, Math.round(v)) })} min={1} />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {[[60, 120], [80, 160], [80, 180], [100, 160], [120, 120], [140, 160], [160, 200]].map(([x, y]) => (
+            <button key={`${x}${y}`} className="chip" aria-pressed={b.b === x && b.h === y} onClick={() => set({ b: x, h: y })}>
+              {x}×{y}
+            </button>
+          ))}
+        </div>
+        <Select<JointType> label="Spoj na začátku (A)" value={b.jointA} options={JOINTS} onChange={(v) => set({ jointA: v })} />
+        <Select<JointType> label="Spoj na konci (B)" value={b.jointB} options={JOINTS} onChange={(v) => set({ jointB: v })} />
+        <p className="text-xs text-mute">Osová délka {mm(dist(l.a, l.b))}, sklon {deg(inclination(l.a, l.b))}. Přídavky na čepy a plátování se přičtou ve výrobě.</p>
+      </div>
+    </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ stavař */
+
+function WallPanel({ r, commit }: { r: RectEntity; commit: (fn: (e: Entity) => Entity) => void }) {
+  const w = r.wall!;
+  const set = (p: Partial<WallProps>) => commit((x) => ({ ...(x as RectEntity), wall: { ...w, ...p } }));
+  return (
+    <Section title="Stěna / plocha">
+      <div className="space-y-3">
+        <Segmented label="Systém" value={w.system} options={[{ value: 'sdk', label: 'SDK' }, { value: 'masonry', label: 'Zdivo' }, { value: 'tiles', label: 'Obklad' }]} onChange={(v) => set({ system: v })} />
+        {w.system === 'sdk' && (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <Segmented size="sm" label="Strany" value={w.sides} options={[{ value: 1, label: '1 strana' }, { value: 2, label: '2 strany' }]} onChange={(v) => set({ sides: v })} />
+              <Segmented size="sm" label="Vrstvy" value={w.boardLayers} options={[{ value: 1, label: '1 vrstva' }, { value: 2, label: '2 vrstvy' }]} onChange={(v) => set({ boardLayers: v })} />
+            </div>
+            <Switch checked={w.insulation} onChange={(v) => set({ insulation: v })} label="Minerální vata v konstrukci" />
+          </>
+        )}
+        {w.system === 'masonry' && <Select label="Tvárnice" value={w.blockId} options={BLOCKS.map((b) => ({ value: b.id, label: b.name }))} onChange={(v) => set({ blockId: v })} />}
+        {w.system === 'tiles' && (
+          <div className="grid grid-cols-2 gap-2">
+            <NumField label="Obklad šířka" value={w.tileW} onChange={(v) => set({ tileW: v })} min={20} />
+            <NumField label="Obklad výška" value={w.tileH} onChange={(v) => set({ tileH: v })} min={20} />
+          </div>
+        )}
+        <NumField label="Prořez (0 = globální)" unit="%" value={w.wastePct} onChange={(v) => set({ wastePct: v })} min={0} />
+      </div>
+    </Section>
+  );
+}
+
