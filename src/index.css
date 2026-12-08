@@ -4,24 +4,24 @@
 
 /* Vysoce kontrastní technický styl. Světlý režim je laděný pro čitelnost na přímém slunci. */
 :root {
-  /* světlý editor: šedý podklad, bílé plovoucí panely, fialový akcent, tyrkys→fialová lišta */
+  /* světlý editor: šedý podklad, bílé plovoucí panely; značka „petrolej → nefrit“, akcent tyrkysový */
   --bg: 235 236 240;
   --panel: 255 255 255;
   --raised: 242 243 245;
   --line: 218 221 227;
   --ink: 13 18 22;
   --mute: 87 96 110;
-  --accent: 125 42 232;
+  --accent: 14 124 134;
   --accent-ink: 255 255 255;
-  --brand-a: 0 196 204;
-  --brand-b: 125 42 232;
+  --brand-a: 11 93 122;
+  --brand-b: 19 168 158;
   --ok: 0 135 72;
   --warn: 196 102 0;
   --bad: 214 34 52;
   --paper: 255 255 255;
   --l-existing: 128 136 148;
   --l-new: 13 18 22;
-  --l-install: 0 150 160;
+  --l-install: 150 40 190;
   --grid-minor: 13 18 22 / 0.05;
   --grid-major: 13 18 22 / 0.12;
   --shadow: 0 0 0 1px rgb(64 87 109 / 0.07), 0 2px 12px rgb(53 71 90 / 0.12);
@@ -34,17 +34,17 @@
   --line: 66 68 74;
   --ink: 242 243 245;
   --mute: 168 172 180;
-  --accent: 164 110 255;
-  --accent-ink: 255 255 255;
-  --brand-a: 0 140 150;
-  --brand-b: 96 34 190;
+  --accent: 64 200 190;
+  --accent-ink: 6 30 34;
+  --brand-a: 8 70 92;
+  --brand-b: 12 128 120;
   --ok: 70 205 125;
   --warn: 245 175 60;
   --bad: 255 98 110;
   --paper: 30 31 34;
   --l-existing: 130 138 150;
   --l-new: 242 243 245;
-  --l-install: 40 210 220;
+  --l-install: 210 120 255;
   --grid-minor: 255 255 255 / 0.05;
   --grid-major: 255 255 255 / 0.11;
   --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 4px 16px rgb(0 0 0 / 0.45);
@@ -231,8 +231,8 @@ select {
   --panel: 255 255 255;
   --l-existing: 120 126 136;
   --l-new: 10 12 15;
-  --accent: 125 42 232;
-  --l-install: 0 150 160;
+  --accent: 14 124 134;
+  --l-install: 150 40 190;
   color: rgb(10 12 15);
   background: #fff;
   width: 210mm;

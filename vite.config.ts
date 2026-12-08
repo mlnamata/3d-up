@@ -16,7 +16,7 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'any',
         background_color: '#ebecf0',
-        theme_color: '#7d2ae8',
+        theme_color: '#0b5d7a',
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },

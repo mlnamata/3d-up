@@ -165,7 +165,7 @@ export function Segmented<T extends string | number>({
           className={`rounded-md px-3 ${size === 'sm' ? 'min-h-[36px] text-[13px]' : 'min-h-[44px] text-[14px]'} font-semibold whitespace-nowrap transition-colors ${
             o.value === value
               ? glass
-                ? 'bg-white text-[rgb(var(--brand-b))] shadow'
+                ? 'bg-white text-[rgb(var(--brand-a))] shadow'
                 : 'bg-panel text-accent shadow-[var(--shadow)]'
               : glass
                 ? 'text-white/85 hover:text-white hover:bg-white/10'

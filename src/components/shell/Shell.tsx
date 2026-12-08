@@ -79,7 +79,7 @@ function TopBar({ project }: { project: Project }) {
             const active = project.phase === ph.id;
             return (
               <li key={ph.id}>
-                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 rounded-lg px-3 min-h-[44px] font-semibold text-[14px] transition-colors ${active ? 'bg-white text-[rgb(var(--brand-b))] shadow' : 'text-white/85 hover:bg-white/10'}`}>
+                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 rounded-lg px-3 min-h-[44px] font-semibold text-[14px] transition-colors ${active ? 'bg-white text-[rgb(var(--brand-a))] shadow' : 'text-white/85 hover:bg-white/10'}`}>
                   <span className={`flex items-center justify-center w-6 h-6 rounded-full text-[12px] font-bold ${active ? 'btn-brand' : 'border border-white/50'}`}>{ph.id}</span>
                   <span className="hidden lg:inline">{ph.name}</span>
                   <span className="lg:hidden">{active ? ph.name : ''}</span>
@@ -202,7 +202,7 @@ export function HomeScreen() {
             <h2 className="text-[28px] font-extrabold leading-tight">Co dnes zaměříme?</h2>
             <p className="text-white/85 mt-1">Začni prázdným plátnem nebo parametrickou šablonou – rozměry doladíš na stavbě.</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <button className="btn bg-white text-[rgb(var(--brand-b))] border-white hover:bg-white/90" onClick={() => setCreating({})}>
+              <button className="btn bg-white text-[rgb(var(--brand-a))] border-white hover:bg-white/90" onClick={() => setCreating({})}>
                 <Plus size={20} /> Nová zakázka
               </button>
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => onImport(e.target.files?.[0])} />
@@ -273,9 +273,10 @@ export function HomeScreen() {
 }
 
 const TPL_TONE: Record<Profession, string> = {
-  joiner: 'bg-gradient-to-br from-[#00c4cc] to-[#2f80ed]',
-  carpenter: 'bg-gradient-to-br from-[#ff9f43] to-[#e8590c]',
-  builder: 'bg-gradient-to-br from-[#a66cff] to-[#7d2ae8]',
+  // dub, smrk, cihla – barvy materiálů jednotlivých profesí
+  joiner: 'bg-gradient-to-br from-[#e3a54a] to-[#b0631c]',
+  carpenter: 'bg-gradient-to-br from-[#4caf6a] to-[#1f6b3a]',
+  builder: 'bg-gradient-to-br from-[#e0705a] to-[#a33a2a]',
 };
 const TPL_ICON: Record<Profession, React.ReactNode> = {
   joiner: <Armchair size={28} />,
