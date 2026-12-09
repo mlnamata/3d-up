@@ -4,7 +4,7 @@ import { useCanvas, updateEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import { DEFAULT_ROOM_HEIGHT, WALL_NAMES, linkSize } from '../../lib/subprojects';
 import { rectEdges } from '../../lib/geometry';
-import { num } from '../../lib/format';
+import { len } from '../../store/unitStore';
 import { NumField, Section } from '../ui';
 
 const NO_SUBS: SubprojectRef[] = [];
@@ -47,7 +47,7 @@ export function RoomPanel({ r }: { r: RectEntity }) {
   return (
     <Section title="Místnost">
       <div className="space-y-3">
-        <NumField label="Výška místnosti" value={r.room?.height ?? DEFAULT_ROOM_HEIGHT} min={1000} onChange={setHeight} hint="Převezmou ji stěny a skříně v podprojektech." />
+        <NumField length label="Výška místnosti" value={r.room?.height ?? DEFAULT_ROOM_HEIGHT} min={1000} onChange={setHeight} hint="Převezmou ji stěny a skříně v podprojektech." />
         <p className="text-sm text-mute">Stěny se počítají po směru hodinových ručiček od horní: A nahoře, B vpravo, C dole, D vlevo. Když změníš rozměry místnosti, navázané podprojekty se samy upraví.</p>
         <ul className="divide-y divide-line">
           {edges.map(([a, b], i) => {
@@ -57,8 +57,8 @@ export function RoomPanel({ r }: { r: RectEntity }) {
               <li key={i} className="py-2 space-y-1.5">
                 <div className="flex items-baseline gap-2">
                   <span className="chip w-9 justify-center">{WALL_NAMES[i]}</span>
-                  <span className="font-semibold tnum">{num(Math.round(Math.hypot(b.x - a.x, b.y - a.y)))} mm</span>
-                  <span className="text-sm text-mute tnum">× {num(size?.h ?? 0)} mm</span>
+                  <span className="font-semibold tnum">{len(Math.hypot(b.x - a.x, b.y - a.y), true)}</span>
+                  <span className="text-sm text-mute tnum">× {len(size?.h ?? 0, true)}</span>
                 </div>
                 <LinkButtons target={target} uses={['joiner', 'builder']} />
               </li>
@@ -99,7 +99,7 @@ export function ParentBanner() {
       <Layers size={16} className="text-accent shrink-0" />
       <span className="flex-1 min-w-0 truncate">
         Podprojekt <b>{link.projectName}</b>
-        {host ? ` · rozměry z místnosti ${num(Math.round(host.w))} × ${num(Math.round(host.h))} mm` : ''}
+        {host ? ` · rozměry z místnosti ${len(host.w)} × ${len(host.h, true)}` : ''}
       </span>
       <button className="btn btn-sm btn-ghost" onClick={() => void useProjects.getState().openParent()}>
         <ArrowUpRight size={16} /> Otevřít místnost

@@ -88,10 +88,10 @@ function UnderlayPanel() {
           <Field label={`Průhlednost ${Math.round(u.opacity * 100)} %`}>
             <input type="range" min={0.1} max={1} step={0.05} value={u.opacity} onChange={(e) => useCanvas.getState().live((d) => (d.underlay ? { ...d, underlay: { ...d.underlay, opacity: Number(e.target.value) } } : d))} className="w-full h-10 accent-[rgb(var(--accent))]" />
           </Field>
-          <NumField label="Skutečná šířka podkladu" value={Math.round(u.widthMm)} onChange={(v) => set({ widthMm: v })} min={10} hint="Kalibrace měřítka – zadej známý rozměr celé šířky obrázku." />
+          <NumField length label="Skutečná šířka podkladu" value={Math.round(u.widthMm)} onChange={(v) => set({ widthMm: v })} min={10} hint="Kalibrace měřítka – zadej známý rozměr celé šířky obrázku." />
           <div className="grid grid-cols-2 gap-2">
-            <NumField label="Posun X" value={Math.round(u.x)} onChange={(v) => set({ x: v })} />
-            <NumField label="Posun Y" value={Math.round(u.y)} onChange={(v) => set({ y: v })} />
+            <NumField length label="Posun X" value={Math.round(u.x)} onChange={(v) => set({ x: v })} />
+            <NumField length label="Posun Y" value={Math.round(u.y)} onChange={(v) => set({ y: v })} />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button className="btn btn-sm" onClick={() => fileRef.current?.click()}>Vyměnit</button>
@@ -165,8 +165,8 @@ export function ChecklistPanel() {
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <NumField label="Nejužší průchod – šířka" value={site.accessWidth} onChange={(v) => patch((p) => ({ ...p, site: { ...p.site, accessWidth: v } }))} min={100} />
-            <NumField label="– výška" value={site.accessHeight} onChange={(v) => patch((p) => ({ ...p, site: { ...p.site, accessHeight: v } }))} min={100} />
+            <NumField length label="Nejužší průchod – šířka" value={site.accessWidth} onChange={(v) => patch((p) => ({ ...p, site: { ...p.site, accessWidth: v } }))} min={100} />
+            <NumField length label="– výška" value={site.accessHeight} onChange={(v) => patch((p) => ({ ...p, site: { ...p.site, accessHeight: v } }))} min={100} />
           </div>
         </div>
       </Section>

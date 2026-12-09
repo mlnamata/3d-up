@@ -54,6 +54,8 @@ interface CanvasState {
   showDims: boolean;
   showCollisions: boolean;
   showModules: boolean;
+  /** nově nakreslená stěna se spojí se stěnou, na kterou v jedné řadě navazuje */
+  mergeWalls: boolean;
   /** po prvním použití Apple Pencilu kreslí jen pero, prst posouvá plátno (odmítnutí dlaně) */
   penOnly: boolean;
 
@@ -101,6 +103,7 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   showDims: true,
   showCollisions: true,
   showModules: false,
+  mergeWalls: true,
   penOnly: false,
 
   load: (d) => {

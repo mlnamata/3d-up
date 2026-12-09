@@ -1,3 +1,5 @@
+import { toast } from '../../store/uiStore';
+import { useUnit } from '../../store/unitStore';
 import type { ReactNode } from 'react';
 import {
   MousePointer2,
@@ -21,6 +23,7 @@ import {
   ZoomOut,
   Maximize,
   SeparatorHorizontal,
+  Combine,
 } from 'lucide-react';
 import { useCanvas, type Tool } from '../../store/canvasStore';
 import type { LineKind, Phase, Profession, RectKind } from '../../types';
@@ -81,6 +84,7 @@ export function Toolbar({ phase }: { phase: Phase }) {
         <Redo2 size={22} />
       </button>
       <div className="h-px bg-line mx-2 my-1.5" />
+      <UnitButton />
       <button
         className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
         onClick={() => set('dialog', { kind: 'templates' })}
@@ -92,6 +96,26 @@ export function Toolbar({ phase }: { phase: Phase }) {
         Šablony
       </button>
     </nav>
+  );
+}
+
+/** Jedním klepnutím přepne jednotky kót a zadávání: mm → cm → m. */
+function UnitButton() {
+  const unit = useUnit((s) => s.unit);
+  const cycle = useUnit((s) => s.cycle);
+  return (
+    <button
+      className="flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[56px] text-[11px] font-semibold text-mute hover:text-ink active:bg-raised"
+      onClick={() => {
+        cycle();
+        toast(`Rozměry v ${useUnit.getState().unit === 'mm' ? 'milimetrech' : useUnit.getState().unit === 'cm' ? 'centimetrech' : 'metrech'}.`, 'ok');
+      }}
+      title="Jednotky rozměrů (mm / cm / m)"
+      aria-label={`Jednotky: ${unit}. Klepnutím přepneš.`}
+    >
+      <span className="flex items-center justify-center w-11 h-8 rounded-lg border border-line text-ink text-[15px] font-bold">{unit}</span>
+      Jednotky
+    </button>
   );
 }
 
@@ -130,6 +154,16 @@ const LINE_KINDS: Record<Profession, { value: LineKind; label: string }[]> = {
   ],
 };
 
+/** Přepínač: stěny a příčky v jedné řadě se spojí do jedné dlouhé. */
+function MergeToggle() {
+  const on = useCanvas((s) => s.mergeWalls);
+  return (
+    <button className="chip ml-1" aria-pressed={on} onClick={() => useCanvas.getState().set('mergeWalls', !on)} title="Stěny a příčky v jedné řadě spojit do jedné">
+      <Combine size={16} /> Spojovat v řadě
+    </button>
+  );
+}
+
 /** Kontextová lišta nahoře na plátně – volby nástroje + přepínače přichytávání a zobrazení. */
 export function CanvasBar({ profession }: { profession: Profession }) {
   const s = useCanvas();
@@ -142,13 +176,15 @@ export function CanvasBar({ profession }: { profession: Profession }) {
     <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none no-print">
       <div className="pointer-events-auto flex items-center gap-2 flex-wrap min-w-0">
         {s.tool === 'rect' && (
-          <div className="float p-1">
+          <div className="float p-1 flex items-center">
             <Segmented size="sm" label="Typ obdélníku" value={s.rectKind} options={RECT_KINDS[profession]} onChange={(v) => s.set('rectKind', v)} />
+            {s.rectKind === 'wall' && <MergeToggle />}
           </div>
         )}
         {s.tool === 'line' && (
-          <div className="float p-1">
+          <div className="float p-1 flex items-center">
             <Segmented size="sm" label="Typ čáry" value={s.lineKind} options={LINE_KINDS[profession]} onChange={(v) => s.set('lineKind', v)} />
+            {s.lineKind !== 'beam' && <MergeToggle />}
           </div>
         )}
         {s.tool === 'divider' && (

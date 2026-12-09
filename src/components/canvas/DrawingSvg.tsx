@@ -2,6 +2,7 @@ import { memo, useMemo, type ReactElement } from 'react';
 import type { BuilderSettings, Drawing, Entity, JoinerSettings, LayerId, LineEntity, Pin, RectEntity, Vec } from '../../types';
 import { columnBounds, dist, norm, rectCorners, rowBounds, sub } from '../../lib/geometry';
 import { num } from '../../lib/format';
+import { len, useUnit } from '../../store/unitStore';
 import { detectCollisions, swingShapes } from '../../engines/collisions';
 import { moduleGrid } from '../../engines/builder';
 import { isDimensioned } from '../../engines/checklist';
@@ -46,6 +47,7 @@ const MUTE = 'rgb(var(--mute))';
 
 /** Vykreslení výkresu ve screen-space (text a čáry mají konstantní velikost při zoomu). */
 export const DrawingSvg = memo(function DrawingSvg({ drawing, view, opts }: Props) {
+  useUnit((u) => u.unit); // překreslit kóty při změně jednotky
   const s = view.scale;
   const T = (p: Vec): Vec => ({ x: (p.x - view.x) * s, y: (p.y - view.y) * s });
   const visible = (l: LayerId) => drawing.layers[l].visible && (!opts.layers || opts.layers.includes(l));
@@ -171,7 +173,7 @@ function RectShape({ r, T, s, opts, collidingCols, hl }: { r: RectEntity; T: (p:
         if (cw < 58 || inner <= 0) continue;
         els.push(
           <text key={`clear${c}`} x={p.x + (cols[c] + cols[c + 1]) / 2 * s} y={p.y + tp + 15} textAnchor="middle" fontSize={11} fontWeight={600} fill={MUTE} className="tnum">
-            ↔ {Math.round(inner * 10) / 10}
+            ↔ {useUnit.getState().unit === 'mm' ? num(Math.round(inner * 10) / 10, inner % 1 ? 1 : 0) : len(inner)}
           </text>,
         );
       }
@@ -341,7 +343,7 @@ function Dims({ e, T, s, opts }: { e: Entity; T: (p: Vec) => Vec; s: number; opt
     const mx = (a.x + b.x) / 2 + n.x * off;
     const my = (a.y + b.y) / 2 + n.y * off;
     const approx = e.dim || opts.cleanDims ? '' : '≈';
-    const text = `${approx}${num(Math.round(L))}${e.beam && e.beam.qty > 1 ? `  ×${e.beam.qty}` : ''}`;
+    const text = `${approx}${len(L)}${e.beam && e.beam.qty > 1 ? `  ×${e.beam.qty}` : ''}`;
     return <DimLabel x={mx} y={my} text={text} tone={opts.cleanDims ? 'mute' : e.dim ? 'ok' : opts.markUndimensioned ? 'warn' : 'mute'} locked={!opts.cleanDims && e.dim?.locked} />;
   }
   const p = T(e);
@@ -357,13 +359,13 @@ function Dims({ e, T, s, opts }: { e: Entity; T: (p: Vec) => Vec; s: number; opt
     out.push(<line key="wl" x1={p.x} y1={ty} x2={p.x + w} y2={ty} stroke={MUTE} strokeWidth={0.8} />);
     tick(p.x, ty, false, 't1');
     tick(p.x + w, ty, false, 't2');
-    out.push(<DimLabel key="wt" x={p.x + w / 2} y={ty} text={`${e.dimW || opts.cleanDims ? '' : '≈'}${num(Math.round(e.w))}`} tone={opts.cleanDims ? 'mute' : e.dimW ? 'ok' : opts.markUndimensioned ? 'warn' : 'mute'} locked={!opts.cleanDims && e.dimW?.locked} />);
+    out.push(<DimLabel key="wt" x={p.x + w / 2} y={ty} text={`${e.dimW || opts.cleanDims ? '' : '≈'}${len(e.w)}`} tone={opts.cleanDims ? 'mute' : e.dimW ? 'ok' : opts.markUndimensioned ? 'warn' : 'mute'} locked={!opts.cleanDims && e.dimW?.locked} />);
   }
   if (h > 36) {
     out.push(<line key="hl" x1={lx} y1={p.y} x2={lx} y2={p.y + h} stroke={MUTE} strokeWidth={0.8} />);
     tick(lx, p.y, true, 't3');
     tick(lx, p.y + h, true, 't4');
-    out.push(<DimLabel key="ht" x={lx} y={p.y + h / 2} text={`${e.dimH || opts.cleanDims ? '' : '≈'}${num(Math.round(e.h))}`} tone={opts.cleanDims ? 'mute' : e.dimH ? 'ok' : opts.markUndimensioned ? 'warn' : 'mute'} locked={!opts.cleanDims && e.dimH?.locked} />);
+    out.push(<DimLabel key="ht" x={lx} y={p.y + h / 2} text={`${e.dimH || opts.cleanDims ? '' : '≈'}${len(e.h)}`} tone={opts.cleanDims ? 'mute' : e.dimH ? 'ok' : opts.markUndimensioned ? 'warn' : 'mute'} locked={!opts.cleanDims && e.dimH?.locked} />);
   }
   // řetězové kóty sekcí (příčky)
   const cols = columnBounds(e);
@@ -372,13 +374,13 @@ function Dims({ e, T, s, opts }: { e: Entity; T: (p: Vec) => Vec; s: number; opt
       const cw = (cols[i + 1] - cols[i]) * s;
       // půdorysná linka: popisky uvnitř u čela (venku by kolidovaly s navazující linkou do L)
       const cy = e.kind === 'cabinet' && e.cabinet?.view === 'plan' && h > 40 ? p.y + h - 8 : p.y + h + 16;
-      if (cw > 44) out.push(<text key={`c${i}`} x={p.x + (cols[i] + cols[i + 1]) * s * 0.5} y={cy} fontSize={11} textAnchor="middle" fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{num(Math.round(cols[i + 1] - cols[i]))}</text>);
+      if (cw > 44) out.push(<text key={`c${i}`} x={p.x + (cols[i] + cols[i + 1]) * s * 0.5} y={cy} fontSize={11} textAnchor="middle" fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{len(cols[i + 1] - cols[i])}</text>);
     }
   const rows = rowBounds(e);
   if (rows.length > 2 && e.kind !== 'cabinet')
     for (let i = 0; i < rows.length - 1; i++) {
       const rh = (rows[i + 1] - rows[i]) * s;
-      if (rh > 20) out.push(<text key={`r${i}`} x={p.x + w + 6} y={p.y + (rows[i] + rows[i + 1]) * s * 0.5 + 4} fontSize={11} fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{num(Math.round(rows[i + 1] - rows[i]))}</text>);
+      if (rh > 20) out.push(<text key={`r${i}`} x={p.x + w + 6} y={p.y + (rows[i] + rows[i + 1]) * s * 0.5 + 4} fontSize={11} fill={MUTE} style={{ fontVariantNumeric: 'tabular-nums' }}>{len(rows[i + 1] - rows[i])}</text>);
     }
   return <g>{out}</g>;
 }

@@ -130,7 +130,7 @@ function NicheDialog({ id }: { id: string }) {
             <h3 className="font-bold mb-2">Šířka</h3>
             <div className="grid grid-cols-3 gap-2">
               {['Nahoře', 'Uprostřed', 'Dole'].map((l, i) => (
-                <NumField key={l} label={l} value={m.widths[i]} onChange={(v) => setW(i, v)} min={1} />
+                <NumField length key={l} label={l} value={m.widths[i]} onChange={(v) => setW(i, v)} min={1} />
               ))}
             </div>
           </div>
@@ -138,15 +138,15 @@ function NicheDialog({ id }: { id: string }) {
             <h3 className="font-bold mb-2">Výška</h3>
             <div className="grid grid-cols-3 gap-2">
               {['Vlevo', 'Uprostřed', 'Vpravo'].map((l, i) => (
-                <NumField key={l} label={l} value={m.heights[i]} onChange={(v) => setH(i, v)} min={1} />
+                <NumField length key={l} label={l} value={m.heights[i]} onChange={(v) => setH(i, v)} min={1} />
               ))}
             </div>
           </div>
           <div>
             <h3 className="font-bold mb-2">Úhlopříčky</h3>
             <div className="grid grid-cols-2 gap-2">
-              <NumField label="Levý horní → pravý dolní" value={m.diag1} onChange={(v) => setM((x) => ({ ...x, diag1: v }))} min={1} />
-              <NumField label="Pravý horní → levý dolní" value={m.diag2} onChange={(v) => setM((x) => ({ ...x, diag2: v }))} min={1} />
+              <NumField length label="Levý horní → pravý dolní" value={m.diag1} onChange={(v) => setM((x) => ({ ...x, diag1: v }))} min={1} />
+              <NumField length label="Pravý horní → levý dolní" value={m.diag2} onChange={(v) => setM((x) => ({ ...x, diag2: v }))} min={1} />
             </div>
           </div>
         </div>

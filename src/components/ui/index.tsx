@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { parseNum } from '../../lib/format';
+import { UNIT_FACTOR, toField, useUnit } from '../../store/unitStore';
 
 /* ------------------------------------------------------------------ Modal */
 
@@ -97,6 +98,7 @@ export function NumField({
   min,
   step,
   hint,
+  length,
 }: {
   label: string;
   value: number | null;
@@ -105,18 +107,25 @@ export function NumField({
   min?: number;
   step?: number;
   hint?: string;
+  /** délka v mm, která se zobrazuje a zadává ve zvolené jednotce (mm / cm / m) */
+  length?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
+  const lu = useUnit((s) => s.unit);
+  const shown = (v: number | null) => (v === null ? '' : length ? toField(v, lu) : String(v).replace('.', ','));
   useEffect(() => {
-    if (ref.current && document.activeElement !== ref.current) ref.current.value = value === null ? '' : String(value).replace('.', ',');
-  }, [value]);
+    if (ref.current && document.activeElement !== ref.current) ref.current.value = shown(value);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, lu, length]);
   const commit = () => {
-    const v = parseNum(ref.current?.value ?? '');
+    const raw = parseNum(ref.current?.value ?? '');
+    const v = raw === null ? null : length ? Math.round(raw * UNIT_FACTOR[lu] * 10) / 10 : raw;
     if (v === null || (min !== undefined && v < min)) {
-      if (ref.current) ref.current.value = value === null ? '' : String(value).replace('.', ',');
+      if (ref.current) ref.current.value = shown(value);
       return;
     }
     if (v !== value) onChange(v);
+    else if (ref.current) ref.current.value = shown(value);
   };
   return (
     <Field label={label} hint={hint}>
@@ -125,12 +134,12 @@ export function NumField({
           ref={ref}
           className="field pr-12"
           inputMode="decimal"
-          defaultValue={value === null ? '' : String(value).replace('.', ',')}
+          defaultValue={shown(value)}
           step={step}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
         />
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-mute pointer-events-none">{unit}</span>
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-mute pointer-events-none">{length ? lu : unit}</span>
       </div>
     </Field>
   );

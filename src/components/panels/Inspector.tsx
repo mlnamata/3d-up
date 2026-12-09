@@ -1,4 +1,4 @@
-import { Copy, Trash2, Lock, Unlock, Ruler, Scissors, MapPin, MousePointerClick } from 'lucide-react';
+import { Copy, Trash2, Lock, Unlock, Ruler, Scissors, MapPin, MousePointerClick, Combine } from 'lucide-react';
 import { useCanvas, updateEntity, removeEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import type { BeamProps, BeamRole, CabinetProps, Entity, FrontType, JointType, LayerId, LineEntity, RectEntity, RectKind, WallProps } from '../../types';
@@ -6,7 +6,8 @@ import { LAYERS } from '../../types';
 import { Field, NumField, Section, Segmented, Select, Switch, Empty } from '../ui';
 import { resizeFronts } from '../../canvas/constraints';
 import { columnBounds, dist, inclination, rowBounds } from '../../lib/geometry';
-import { mm, num, deg } from '../../lib/format';
+import { mm, deg } from '../../lib/format';
+import { len } from '../../store/unitStore';
 import { SHEETS, BLOCKS, COMMON_THICKNESS, baseMaterialId, sheetById, withThickness } from '../../data/materials';
 import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
 import { analyzeNiche } from '../../engines/niche';
@@ -19,6 +20,7 @@ import { dragLineEnd } from '../../canvas/constraints';
 import { DEFAULT_ROOM_HEIGHT } from '../../lib/subprojects';
 import { toast } from '../../store/uiStore';
 import { pickBeam, pickCabinet } from '../../store/presetStore';
+import { canMerge, mergeInRow } from '../../lib/mergeWalls';
 
 const FRONTS: { value: FrontType; label: string }[] = [
   { value: 'none', label: 'Bez čela (otevřené)' },
@@ -112,6 +114,7 @@ export function Inspector() {
       {sel.type === 'rect' && sel.kind === 'niche' && <NichePanel r={sel} />}
       {sel.type === 'rect' && sel.kind === 'room' && <RoomPanel r={sel} />}
       <LinkPanel e={sel} />
+      <MergeRow e={sel} />
       <Section title="Akce">
         <div className="grid grid-cols-2 gap-2">
           <button className="btn btn-sm" onClick={() => useCanvas.getState().set('dialog', { kind: 'divide', id: sel.id })}>
@@ -145,6 +148,34 @@ export function Inspector() {
   );
 }
 
+/* ------------------------------------------------------------------ spojení v řadě */
+
+/** Stěna, na kterou v jedné řadě navazuje další → nabídnout spojení do jedné dlouhé. */
+function MergeRow({ e }: { e: Entity }) {
+  const drawing = useCanvas((s) => s.drawing);
+  const subs = useProjects((s) => s.current?.subprojects);
+  if (!canMerge(e)) return null;
+  const keep = new Set((subs ?? []).map((r) => r.entityId));
+  const r = mergeInRow(drawing.entities, e.id, keep);
+  if (!r.merged) return null;
+  return (
+    <Section title="Stěny v řadě">
+      <p className="text-sm text-mute mb-2">Na tuto stěnu v jedné řadě navazuje {r.merged === 1 ? 'další stěna' : `${r.merged} další stěny`}. Spojením vznikne jedna dlouhá.</p>
+      <button
+        className="btn btn-sm w-full"
+        onClick={() => {
+          useCanvas.getState().commit((d) => ({ ...d, entities: mergeInRow(d.entities, e.id, keep).entities }));
+          const m = useCanvas.getState().drawing.entities.find((x) => !drawing.entities.includes(x));
+          if (m) useCanvas.getState().select(m.id);
+          toast('Stěny spojeny do jedné.', 'ok');
+        }}
+      >
+        <Combine size={16} /> Spojit do jedné stěny
+      </button>
+    </Section>
+  );
+}
+
 /* ------------------------------------------------------------------ kóty */
 
 function DimRow({ label, value, dim, onEdit, onToggleLock }: { label: string; value: number; dim?: { locked: boolean; source: string }; onEdit: () => void; onToggleLock: () => void }) {
@@ -154,7 +185,7 @@ function DimRow({ label, value, dim, onEdit, onToggleLock }: { label: string; va
         <span className="text-sm text-mute">{label}</span>
         <span className={`tnum font-bold ${dim ? 'text-accent' : 'text-warn'}`}>
           {dim ? '' : '≈ '}
-          {mm(value)}
+          {len(value, true)}
         </span>
       </button>
       <button className="icon-btn border-line" title={dim?.locked ? 'Odemknout kótu' : 'Zamknout kótu'} aria-label={dim?.locked ? 'Odemknout kótu' : 'Zamknout kótu'} onClick={onToggleLock} disabled={!dim}>
@@ -229,7 +260,7 @@ function RectDims({ r }: { r: RectEntity }) {
           <span className="label">Sekce (svisle)</span>
           <div className="flex flex-wrap gap-1">
             {cols.slice(0, -1).map((c, i) => (
-              <span key={i} className="chip tnum">{num(Math.round(cols[i + 1] - c))}</span>
+              <span key={i} className="chip tnum">{len(cols[i + 1] - c)}</span>
             ))}
           </div>
         </div>
@@ -239,7 +270,7 @@ function RectDims({ r }: { r: RectEntity }) {
           <span className="label">Pole (vodorovně)</span>
           <div className="flex flex-wrap gap-1">
             {rows.slice(0, -1).map((c, i) => (
-              <span key={i} className="chip tnum">{num(Math.round(rows[i + 1] - c))}</span>
+              <span key={i} className="chip tnum">{len(rows[i + 1] - c)}</span>
             ))}
           </div>
         </div>
@@ -302,7 +333,7 @@ function CabinetPanel({ r, commit }: { r: RectEntity; commit: (fn: (e: Entity) =
           }}
         />
         <div className="grid grid-cols-2 gap-2">
-          {plan ? <NumField label="Výška korpusu" value={c.height} onChange={(v) => set({ height: v })} min={100} /> : <NumField label="Hloubka" value={c.depth} onChange={(v) => set({ depth: v })} min={100} />}
+          {plan ? <NumField length label="Výška korpusu" value={c.height} onChange={(v) => set({ height: v })} min={100} /> : <NumField length label="Hloubka" value={c.depth} onChange={(v) => set({ depth: v })} min={100} />}
           <NumField label="Sokl" value={c.plinth} onChange={(v) => set({ plinth: v })} min={0} />
         </div>
         {plan && (

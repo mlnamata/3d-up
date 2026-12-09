@@ -3,12 +3,18 @@ import type { Drawing, Entity, LineEntity, RectEntity, Vec } from '../../types';
 import { useCanvas, updateEntity, removeEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import { DrawingSvg, type RenderOptions } from './DrawingSvg';
-import { gridStep, orthoConstrain, snapPoint } from '../../canvas/snapping';
+import { edgeHit, gridStep, intersectWithSegment, nearestEdge, orthoConstrain, snapPoint, type SnapResult } from '../../canvas/snapping';
+
+/** přichyceno k bodu nebo hraně jiného prvku → zvýraznit */
+const isHit = (sn: SnapResult) => sn.kind === 'point' || sn.kind === 'edge';
 import { hitHandle, hitTest, type Handle } from '../../canvas/hitTest';
 import { dragLineEnd, dragRectCorner, moveEntity, resizeFronts } from '../../canvas/constraints';
 import { dist, entityPoints, normRect, pointInRect, rectContains, sub, inclination } from '../../lib/geometry';
 import { uid } from '../../lib/id';
 import { num } from '../../lib/format';
+import { len } from '../../store/unitStore';
+import { mergeInRow } from '../../lib/mergeWalls';
+import { rectEdges as edgeSegs } from '../../lib/geometry';
 import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
 import { toast } from '../../store/uiStore';
 
@@ -30,7 +36,7 @@ type Op =
 interface Preview {
   line?: [Vec, Vec];
   rect?: { x: number; y: number; w: number; h: number };
-  snap?: { p: Vec; kind: 'point' | 'grid' | 'none' };
+  snap?: SnapResult;
   divider?: [Vec, Vec];
 }
 
@@ -139,13 +145,24 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     });
 
   /** koncový bod kreslené čáry: ortho + přichycení */
-  const lineEnd = (start: Vec, raw: Vec, type: string) => {
+  const lineEnd = (start: Vec, raw: Vec, type: string): SnapResult => {
     const sn = snap(raw, type, undefined, [start]);
     if (!st.ortho) return sn;
     if (sn.kind === 'point') {
       const o = orthoConstrain(start, sn.p, 0, st.angleStep);
       // přichycený bod leží přesně ve směru ortho → zachovat
-      return { p: dist(o, sn.p) < 1 ? sn.p : o, kind: dist(o, sn.p) < 1 ? sn.kind : ('none' as const) };
+      if (dist(o, sn.p) < 1) return sn;
+    }
+    // narovnaný směr narazí na hranu jiného prvku → skončit přesně na ní
+    if (st.snapPoints) {
+      const o = orthoConstrain(start, raw, 0, st.angleStep);
+      const vis = drawing.entities.filter((e) => drawing.layers[e.layer].visible);
+      const near = nearestEdge(o, vis, (tolPx(type) * 1.5) / view.scale);
+      if (near && dist(start, near.q) > 1) {
+        const [a, b] = near.e.type === 'line' ? [near.e.a, near.e.b] : edgeSegs(near.e)[near.edge];
+        const x = intersectWithSegment(start, o, a, b);
+        if (x && dist(x, start) > 1) return { p: x, kind: 'edge', hit: edgeHit(near.e, near.edge, vis) };
+      }
     }
     return { p: orthoConstrain(start, raw, st.snapGrid ? Math.min(step, 10) : 0, st.angleStep), kind: 'none' as const };
   };
@@ -166,6 +183,22 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
       beam: st.lineKind === 'beam' ? defaultBeam({ role: inclination(a, b) > 80 ? 'sloupek' : inclination(a, b) > 10 ? 'krokev' : 'trám' }) : undefined,
     };
     st.commit((d) => ({ ...d, entities: [...d.entities, l] }));
+    autoMerge(l.id);
+  };
+
+  /** stěna navazující v jedné řadě na jinou → jedna dlouhá stěna */
+  const autoMerge = (id: string) => {
+    const s2 = useCanvas.getState();
+    if (!s2.mergeWalls) return;
+    const keep = new Set((project?.subprojects ?? []).map((r) => r.entityId));
+    const r = mergeInRow(s2.drawing.entities, id, keep);
+    if (!r.merged) return;
+    // bez nového kroku historie – „Zpět“ vrátí nakreslení i spojení najednou
+    s2.live((d) => ({ ...d, entities: r.entities }));
+    const m = r.entities.find((e) => !s2.drawing.entities.includes(e));
+    if (m && s2.selection === id) s2.select(m.id);
+    const L = m ? (m.type === 'line' ? dist(m.a, m.b) : Math.max(m.w, m.h)) : 0;
+    toast(`Spojeno do jedné stěny · ${len(L, true)}`, 'ok');
   };
 
   const addRect = (r0: { x: number; y: number; w: number; h: number }) => {
@@ -190,6 +223,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     };
     st.commit((d) => ({ ...d, entities: [...d.entities, e] }));
     st.select(e.id);
+    if (kind === 'wall') autoMerge(e.id);
   };
 
   const smallestRectAt = (p: Vec) =>
@@ -408,11 +442,14 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     // náhled bez stisku (myš / hover Apple Pencil)
     if (!o) {
       if (readOnly) return;
-      if (st.tool === 'line' && chainStart) setPreview({ line: [chainStart, lineEnd(chainStart, w, e.pointerType).p] });
+      if (st.tool === 'line' && chainStart) {
+        const end = lineEnd(chainStart, w, e.pointerType);
+        setPreview({ line: [chainStart, end.p], snap: isHit(end) ? end : undefined });
+      }
       else if (st.tool === 'divider') setPreview({ divider: dividerPreview(w) });
       else if (st.tool === 'line' || st.tool === 'rect') {
         const sn = snap(w, e.pointerType);
-        setPreview(sn.kind === 'point' ? { snap: sn } : {});
+        setPreview(isHit(sn) ? { snap: sn } : {});
       }
       return;
     }
@@ -435,13 +472,13 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
       case 'line': {
         if (dist(sp, o.downScreen) > 8) o.moved = true;
         const end = lineEnd(o.start, w, e.pointerType);
-        setPreview({ line: [o.start, end.p], snap: end.kind === 'point' ? end : undefined });
+        setPreview({ line: [o.start, end.p], snap: isHit(end) ? end : undefined });
         return;
       }
       case 'rect': {
         if (dist(sp, o.downScreen) > 8) o.moved = true;
         const sn = snap(w, e.pointerType);
-        setPreview({ rect: normRect({ x: o.start.x, y: o.start.y, w: sn.p.x - o.start.x, h: sn.p.y - o.start.y }), snap: sn.kind === 'point' ? sn : undefined });
+        setPreview({ rect: normRect({ x: o.start.x, y: o.start.y, w: sn.p.x - o.start.x, h: sn.p.y - o.start.y }), snap: isHit(sn) ? sn : undefined });
         return;
       }
       case 'move': {
@@ -456,7 +493,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
         let ents = moveEntity(o.base.entities, o.id, delta);
         for (const c of o.children) ents = moveEntity(ents, c, delta, false);
         st.live((d) => ({ ...d, entities: ents }));
-        setPreview(sn.kind === 'point' ? { snap: sn } : {});
+        setPreview(isHit(sn) ? { snap: sn } : {});
         return;
       }
       case 'movePin': {
@@ -478,14 +515,14 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
           const other = o.handle.end === 'a' ? ent.b : ent.a;
           const end = lineEnd(other, w, e.pointerType);
           const ex = new Set([o.id]);
-          const sn = end.kind === 'point' ? end : st.ortho ? end : snap(w, e.pointerType, ex);
+          const sn = isHit(end) ? end : st.ortho ? end : snap(w, e.pointerType, ex);
           st.live((d) => ({ ...d, entities: dragLineEnd(o.base.entities, o.id, (o.handle as { end: 'a' | 'b' }).end, sn.p) }));
-          setPreview(sn.kind === 'point' ? { snap: sn } : {});
+          setPreview(isHit(sn) ? { snap: sn } : {});
         } else if (o.handle.kind === 'corner' && ent.type === 'rect') {
           const sn = snap(w, e.pointerType, new Set([o.id]));
           const idx = o.handle.index;
           st.live((d) => updateEntity({ ...d, entities: o.base.entities }, o.id, () => dragRectCorner(ent, idx, sn.p)));
-          setPreview(sn.kind === 'point' ? { snap: sn } : {});
+          setPreview(isHit(sn) ? { snap: sn } : {});
         }
         return;
       }
@@ -661,7 +698,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
             <g transform={`translate(${b.x + 16},${b.y - 22})`}>
               <rect x={0} y={-13} width={118} height={24} rx={6} fill="rgb(var(--ink))" />
               <text x={8} y={4} fontSize={13} fontWeight={700} fill="rgb(var(--bg))" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {num(Math.round(L))} mm · {num(((ang % 360) + 360) % 360, 0)}°
+                {len(L, true)} · {num(((ang % 360) + 360) % 360, 0)}°
               </text>
             </g>
           </g>
@@ -677,7 +714,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
           <g pointerEvents="none">
             <rect x={q.x} y={q.y} width={preview.rect.w * view.scale} height={preview.rect.h * view.scale} fill="rgb(var(--accent) / 0.08)" stroke="rgb(var(--accent))" strokeWidth={2} strokeDasharray="8 5" />
             <text x={q.x + 6} y={q.y - 8} fontSize={13} fontWeight={700} fill="rgb(var(--accent))" style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {num(Math.round(preview.rect.w))} × {num(Math.round(preview.rect.h))} mm
+              {len(preview.rect.w)} × {len(preview.rect.h, true)}
             </text>
           </g>
         );
@@ -688,8 +725,33 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
         return <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="rgb(var(--accent))" strokeWidth={2.5} strokeDasharray="8 5" pointerEvents="none" />;
       })()}
       {preview.snap && (() => {
-        const q = T(preview.snap.p);
-        return <rect x={q.x - 7} y={q.y - 7} width={14} height={14} transform={`rotate(45 ${q.x} ${q.y})`} fill="none" stroke="rgb(var(--ok))" strokeWidth={2.5} pointerEvents="none" />;
+        const sn = preview.snap;
+        const q = T(sn.p);
+        const tag = sn.hit?.name;
+        const tw = tag ? Math.min(260, 18 + tag.length * 7.2) : 0;
+        return (
+          <g pointerEvents="none">
+            {sn.hit?.segs.map(([a, b], i) => {
+              const A = T(a);
+              const B = T(b);
+              return <line key={i} x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="rgb(var(--ok))" strokeOpacity={0.45} strokeWidth={9} strokeLinecap="round" />;
+            })}
+            {sn.kind === 'edge' ? (
+              <circle cx={q.x} cy={q.y} r={7} fill="rgb(var(--panel))" stroke="rgb(var(--ok))" strokeWidth={3} />
+            ) : (
+              <rect x={q.x - 7} y={q.y - 7} width={14} height={14} transform={`rotate(45 ${q.x} ${q.y})`} fill="none" stroke="rgb(var(--ok))" strokeWidth={2.5} />
+            )}
+            {tag && (
+              <g transform={`translate(${q.x + 14},${q.y + 18})`}>
+                <rect x={0} y={0} width={tw} height={24} rx={6} fill="rgb(var(--ok))" />
+                <text x={9} y={16.5} fontSize={12.5} fontWeight={700} fill="#fff">
+                  {sn.kind === 'edge' ? '⟂ ' : '◆ '}
+                  {tag}
+                </text>
+              </g>
+            )}
+          </g>
+        );
       })()}
       {chainStart && (
         <foreignObject x={12} y={12} width={260} height={52}>

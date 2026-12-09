@@ -9,8 +9,7 @@ import { num } from '../../lib/format';
 import { toast } from '../../store/uiStore';
 import type { Dim } from '../../types';
 
-type Unit = 'mm' | 'cm' | 'm';
-const FACTOR: Record<Unit, number> = { mm: 1, cm: 10, m: 1000 };
+import { UNIT_FACTOR as FACTOR, useUnit, len } from '../../store/unitStore';
 
 /**
  * Velká dotyková numerická klávesnice pro zadání kóty.
@@ -20,14 +19,14 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
   const entity = useCanvas((s) => s.drawing.entities.find((e) => e.id === id));
   const close = () => useCanvas.getState().set('dialog', null);
   const [text, setText] = useState('');
-  const [unit, setUnit] = useState<Unit>(() => (localStorage.getItem('dimUnit') as Unit) || 'mm');
+  const unit = useUnit((s) => s.unit);
+  const setUnit = useUnit((s) => s.setUnit);
   const [anchor, setAnchor] = useState<Anchor>('start');
   const [locked, setLocked] = useState(true);
   const [laser, setLaser] = useState<LaserStatus>('disconnected');
   const cam = useCameraSupport();
 
   useEffect(() => onLaserStatus((s) => setLaser(s)), []);
-  useEffect(() => localStorage.setItem('dimUnit', unit), [unit]);
   useEffect(() => setText(''), [id, edge]);
 
   const valueMm = (() => {
@@ -55,7 +54,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
     () =>
       onMeasurement((mm, source) => {
         setText(String(mm / FACTOR[unit]).replace('.', ','));
-        toast(`${source === 'tape' ? 'Svinovací metr' : source === 'camera' ? 'Kamera iPadu' : 'Dálkoměr'}: ${num(mm)} mm`, 'ok');
+        toast(`${source === 'tape' ? 'Svinovací metr' : source === 'camera' ? 'Kamera iPadu' : 'Dálkoměr'}: ${len(mm, true)}`, 'ok');
         commit(mm, source, true);
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -92,7 +91,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
     <Modal title={title} onClose={close}>
       <div className="flex items-baseline justify-between gap-3 mb-3">
         <div className="text-sm text-mute">
-          Nyní: <span className="tnum font-semibold text-ink">{num(Math.round(cur))} mm</span>
+          Nyní: <span className="tnum font-semibold text-ink">{len(cur, true)}</span>
         </div>
         <Segmented size="sm" label="Jednotka" value={unit} options={[{ value: 'mm', label: 'mm' }, { value: 'cm', label: 'cm' }, { value: 'm', label: 'm' }]} onChange={setUnit} />
       </div>
