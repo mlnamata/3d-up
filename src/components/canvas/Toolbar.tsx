@@ -24,6 +24,7 @@ import {
   Maximize,
   SeparatorHorizontal,
   Combine,
+  Armchair,
 } from 'lucide-react';
 import { useCanvas, type Tool } from '../../store/canvasStore';
 import type { LineKind, Phase, Profession, RectKind } from '../../types';
@@ -85,6 +86,16 @@ export function Toolbar({ phase }: { phase: Phase }) {
       </button>
       <div className="h-px bg-line mx-2 my-1.5" />
       <UnitButton />
+      <button
+        className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
+        onClick={() => set('dialog', { kind: 'objects' })}
+        title="Dveře, okna, kuchyň, koupelna, nábytek"
+      >
+        <span className="flex items-center justify-center w-11 h-9 rounded-lg border border-line text-ink">
+          <Armchair size={20} />
+        </span>
+        Objekty
+      </button>
       <button
         className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
         onClick={() => set('dialog', { kind: 'templates' })}

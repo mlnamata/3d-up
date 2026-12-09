@@ -24,6 +24,7 @@ export type Dialog =
   | { kind: 'niche'; id: string }
   | { kind: 'pin'; id: string }
   | { kind: 'templates' }
+  | { kind: 'objects' }
   | null;
 
 interface CanvasState {

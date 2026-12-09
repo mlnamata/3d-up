@@ -3,6 +3,7 @@ import type { BuilderSettings, Drawing, Entity, JoinerSettings, LayerId, LineEnt
 import { columnBounds, dist, norm, rectCorners, rowBounds, sub } from '../../lib/geometry';
 import { num } from '../../lib/format';
 import { len, useUnit } from '../../store/unitStore';
+import { openingEls, symbolEls } from './symbols';
 import { detectCollisions, swingShapes } from '../../engines/collisions';
 import { moduleGrid } from '../../engines/builder';
 import { isDimensioned } from '../../engines/checklist';
@@ -257,14 +258,8 @@ function RectShape({ r, T, s, opts, collidingCols, hl }: { r: RectEntity; T: (p:
     }
   }
 
-  if (r.kind === 'opening') {
-    if (r.opening?.type === 'window') {
-      els.push(<line key="w1" x1={p.x} y1={p.y + h / 2} x2={p.x + w} y2={p.y + h / 2} stroke={color} strokeWidth={1} />);
-      els.push(<line key="w2" x1={p.x + w / 2} y1={p.y} x2={p.x + w / 2} y2={p.y + h} stroke={color} strokeWidth={1} />);
-    } else {
-      els.push(<polyline key="d1" points={`${p.x},${p.y + h} ${p.x + w / 2},${p.y} ${p.x + w},${p.y + h}`} fill="none" stroke={MUTE} strokeDasharray="6 4" strokeWidth={1} />);
-    }
-  }
+  if (r.kind === 'opening') els.push(...openingEls(r, p.x, p.y, w, h, color, MUTE));
+  if (r.symbol) els.push(...symbolEls(r, p.x, p.y, w, h, color, MUTE));
 
   return (
     <g>

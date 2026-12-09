@@ -4,6 +4,7 @@ import { useCanvas, updateEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import { Modal, NumField, Segmented, Field } from '../ui';
 import { NumPad } from './NumPad';
+import { ObjectsDialog } from './ObjectsDialog';
 import { divideEntity } from '../../canvas/actions';
 import type { NicheMeasure, Pin, RectEntity } from '../../types';
 import { analyzeNiche } from '../../engines/niche';
@@ -32,6 +33,8 @@ export function CanvasDialogs() {
       return <PinDialog id={dialog.id} />;
     case 'templates':
       return <TemplatesDialog />;
+    case 'objects':
+      return <ObjectsDialog />;
   }
 }
 

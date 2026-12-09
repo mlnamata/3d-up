@@ -44,6 +44,8 @@ interface EntityBase {
   label?: string;
   /** rozměr převzatý z nadřazeného projektu (místnosti) – mění se s ním */
   linked?: boolean;
+  /** v dalším pohledu: průmět prvku z hlavního výkresu (id zdroje) – při přepnutí pohledu se přepočítá */
+  projFrom?: string;
 }
 
 export type LineKind = 'generic' | 'wall' | 'beam';
@@ -141,8 +143,28 @@ export interface WallProps {
 }
 
 export interface OpeningProps {
-  type: 'window' | 'door';
+  type: 'window' | 'door' | 'door-double' | 'door-sliding' | 'balcony';
+  /** značka v půdorysu (křídlo dveří s obloukem, okno třemi čarami) místo pohledu */
+  plan?: boolean;
+  /** otevírání dveří v půdorysu: pant vlevo / vpravo */
+  hinge?: 'l' | 'r';
 }
+
+/** Značka zařizovacího předmětu kreslená uvnitř obdélníku (postel, vana, WC…). */
+export type SymbolId =
+  | 'bed'
+  | 'sofa'
+  | 'table'
+  | 'bathtub'
+  | 'shower'
+  | 'wc'
+  | 'sink'
+  | 'stove'
+  | 'fridge'
+  | 'stairs'
+  | 'radiator'
+  | 'socket'
+  | 'washer';
 
 /** Měření ve 3 bodech – hodnoty v mm, `null` = nezměřeno. */
 export interface NicheMeasure {
@@ -168,6 +190,7 @@ export interface RectEntity extends EntityBase {
   cabinet?: CabinetProps;
   wall?: WallProps;
   opening?: OpeningProps;
+  symbol?: SymbolId;
   niche?: NicheMeasure;
   room?: RoomProps;
 }
@@ -336,6 +359,18 @@ export interface Project {
   parent?: ProjectLink;
   /** podprojekty navázané na prvky tohoto výkresu */
   subprojects?: SubprojectRef[];
+  /** co ukazuje hlavní výkres (výchozí: zepředu, u místností shora) */
+  mainSide?: ViewSide;
+  /** další 2D pohledy na totéž – zepředu, z boku, shora… */
+  views?: SheetView[];
+}
+
+export type ViewSide = 'front' | 'back' | 'left' | 'right' | 'top';
+export interface SheetView {
+  id: string;
+  side: ViewSide;
+  name: string;
+  drawing: Drawing;
 }
 
 /** Na co je podprojekt navázaný: skříň v půdorysu, nebo stěna místnosti. */

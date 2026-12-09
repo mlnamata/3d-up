@@ -63,6 +63,18 @@ export function Inspector() {
   if (!sel) return <Empty icon={<MousePointerClick size={36} />} title="Nic není vybráno" text="Klepni na prvek ve výkresu. Dvojklepem ho rozdělíš na N stejných dílů." />;
 
   const commit = (fn: (e: Entity) => Entity) => useCanvas.getState().commit((d) => updateEntity(d, sel.id, fn));
+  if (sel.projFrom)
+    return (
+      <div className="p-4 space-y-3">
+        <h3 className="font-bold text-lg">{sel.label ?? 'Průmět'}</h3>
+        <p className="text-sm text-mute">
+          Tenhle prvek je průmět z hlavního výkresu ({len(sel.type === 'rect' ? sel.w : 0, true)} × {len(sel.type === 'rect' ? sel.h : 0, true)}). Rozměry a vlastnosti měň v hlavním výkresu – při přepnutí pohledu se sem propíšou. Do pohledu můžeš kreslit vlastní detaily.
+        </p>
+        <button className="btn btn-sm w-full" onClick={() => useProjects.getState().switchView(null)}>
+          Otevřít hlavní výkres
+        </button>
+      </div>
+    );
   return (
     <div className="px-4 pb-6">
       <Section title="Prvek">
@@ -108,7 +120,28 @@ export function Inspector() {
       {sel.type === 'rect' && sel.kind === 'wall' && sel.wall && <WallPanel r={sel} commit={commit} />}
       {sel.type === 'rect' && sel.kind === 'opening' && (
         <Section title="Otvor">
-          <Segmented label="Typ otvoru" value={sel.opening?.type ?? 'window'} options={[{ value: 'window', label: 'Okno' }, { value: 'door', label: 'Dveře' }]} onChange={(v) => commit((x) => ({ ...(x as RectEntity), opening: { type: v } }))} />
+          <Select
+            label="Typ otvoru"
+            value={sel.opening?.type ?? 'window'}
+            options={[
+              { value: 'window', label: 'Okno' },
+              { value: 'door', label: 'Dveře' },
+              { value: 'door-double', label: 'Dveře dvoukřídlé' },
+              { value: 'door-sliding', label: 'Dveře posuvné' },
+              { value: 'balcony', label: 'Balkonové dveře' },
+            ]}
+            onChange={(v) => commit((x) => ({ ...(x as RectEntity), opening: { ...(x as RectEntity).opening, type: v } }))}
+          />
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <button className="chip" aria-pressed={!!sel.opening?.plan} onClick={() => commit((x) => ({ ...(x as RectEntity), opening: { type: 'window', ...(x as RectEntity).opening, plan: !(x as RectEntity).opening?.plan } }))}>
+              Značka v půdorysu
+            </button>
+            {sel.opening?.plan && sel.opening.type !== 'window' && (
+              <button className="chip" onClick={() => commit((x) => ({ ...(x as RectEntity), opening: { ...(x as RectEntity).opening!, hinge: (x as RectEntity).opening?.hinge === 'r' ? 'l' : 'r' } }))}>
+                Pant {sel.opening.hinge === 'r' ? 'vpravo' : 'vlevo'} ⇄
+              </button>
+            )}
+          </div>
         </Section>
       )}
       {sel.type === 'rect' && sel.kind === 'niche' && <NichePanel r={sel} />}

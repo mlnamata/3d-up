@@ -21,6 +21,7 @@ import { storageEstimate } from '../../storage/db';
 import { ProductMark, Wordmark } from '../brand/Wordmark';
 import { toast } from '../../store/uiStore';
 import { ParentBanner } from '../panels/SubprojectPanel';
+import { ViewTabs } from '../canvas/ViewTabs';
 import { LOW_BATTERY, checkDue, updateAvailable, useDevices } from '../../store/deviceStore';
 
 const PHASES: { id: Phase; name: string; hint: string; icon: React.ReactNode }[] = [
@@ -128,13 +129,16 @@ function DrawingWorkspace({ project }: { project: Project }) {
   return (
     <div className="flex flex-1 min-h-0">
       <Toolbar phase={phase} />
-      <div className="relative flex-1 min-w-0 overflow-hidden">
-        <CanvasView />
-        <CanvasBar profession={project.profession} />
-        <ZoomControls besidePanelToggle />
-        <button className="absolute bottom-3 right-3 float icon-btn no-print" onClick={() => setOpen(!open)} aria-label={open ? 'Skrýt panel' : 'Zobrazit panel'} title={open ? 'Skrýt panel' : 'Zobrazit panel'}>
-          {open ? <PanelRightClose size={22} /> : <PanelRightOpen size={22} />}
-        </button>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <ViewTabs />
+        <div className="relative flex-1 min-h-0 overflow-hidden">
+          <CanvasView />
+          <CanvasBar profession={project.profession} />
+          <ZoomControls besidePanelToggle />
+          <button className="absolute bottom-3 right-3 float icon-btn no-print" onClick={() => setOpen(!open)} aria-label={open ? 'Skrýt panel' : 'Zobrazit panel'} title={open ? 'Skrýt panel' : 'Zobrazit panel'}>
+            {open ? <PanelRightClose size={22} /> : <PanelRightOpen size={22} />}
+          </button>
+        </div>
       </div>
       {open && (
         <aside className="w-[340px] xl:w-[380px] shrink-0 border-l border-line bg-panel flex flex-col min-h-0 no-print">

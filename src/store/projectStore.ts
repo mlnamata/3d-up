@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { Entity, LinkTarget, Phase, Profession, Project, ProjectMeta } from '../types';
+import type { Entity, LinkTarget, Phase, Profession, Project, ProjectMeta, ViewSide } from '../types';
+import { SIDE_NAMES, mainSideOf, newView, refreshView } from '../lib/views';
 import { applyLinkSize, childDrawing, linkSize, targetName } from '../lib/subprojects';
 import { migrateProject, newProject } from '../data/defaults';
 import { deleteProject, listProjects, loadProject, saveProject, toMeta } from '../storage/db';
@@ -17,6 +18,8 @@ interface ProjectState {
   current: Project | null;
   saving: boolean;
   online: boolean;
+  /** otevřený další pohled (null = hlavní výkres) */
+  viewId: string | null;
 
   refresh(): Promise<void>;
   create(name: string, profession: Profession, entities?: Entity[]): Promise<void>;
@@ -35,6 +38,11 @@ interface ProjectState {
   createSubproject(target: LinkTarget, use: 'joiner' | 'builder'): Promise<void>;
   /** otevře nadřazený projekt (místnost) */
   openParent(): Promise<void>;
+  /** přepne plátno na jiný 2D pohled (null = hlavní výkres) */
+  switchView(id: string | null): void;
+  addView(side: ViewSide): void;
+  removeView(id: string): void;
+  setMainSide(side: ViewSide): void;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,6 +52,7 @@ export const useProjects = create<ProjectState>((set, get) => ({
   current: null,
   saving: false,
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
+  viewId: null,
 
   refresh: async () => set({ list: await listProjects() }),
 
@@ -62,7 +71,7 @@ export const useProjects = create<ProjectState>((set, get) => ({
       return;
     }
     const p = migrateProject(raw);
-    set({ current: p });
+    set({ current: p, viewId: null });
     useCanvas.getState().load(p.drawing);
   },
 
@@ -109,12 +118,50 @@ export const useProjects = create<ProjectState>((set, get) => ({
     scheduleSave();
   },
 
-  setPhase: (phase) => get().patch((p) => ({ ...p, phase })),
+  setPhase: (phase) => {
+    // výroba a nabídka se počítají z hlavního výkresu
+    if (phase >= 3 && get().viewId) get().switchView(null);
+    get().patch((p) => ({ ...p, phase }));
+  },
 
   snapshot: () => {
     const cur = get().current;
     if (!cur) return null;
-    return { ...cur, drawing: useCanvas.getState().drawing };
+    const vid = get().viewId;
+    const live = useCanvas.getState().drawing;
+    if (vid && cur.views?.some((v) => v.id === vid)) return { ...cur, views: cur.views.map((v) => (v.id === vid ? { ...v, drawing: live } : v)) };
+    return { ...cur, drawing: live };
+  },
+
+  switchView: (id) => {
+    const snap = get().snapshot();
+    if (!snap) return;
+    const side = mainSideOf(snap);
+    const views = (snap.views ?? []).map((v) => (v.id === id ? refreshView(v, snap.drawing, side) : v));
+    const target = views.find((v) => v.id === id);
+    const next = { ...snap, views };
+    set({ current: next, viewId: target ? target.id : null });
+    useCanvas.getState().load(target ? target.drawing : next.drawing);
+    get().patch((p) => p);
+  },
+
+  addView: (side) => {
+    const snap = get().snapshot();
+    if (!snap) return;
+    const v = newView(side, snap.drawing, mainSideOf(snap));
+    set({ current: { ...snap, views: [...(snap.views ?? []), v] } });
+    get().switchView(v.id);
+    const n = v.drawing.entities.length;
+    toast(n ? `Pohled ${SIDE_NAMES[side].toLowerCase()}: ${n} ${n === 1 ? 'prvek převzat' : n < 5 ? 'prvky převzaty' : 'prvků převzato'} z hlavního výkresu.` : `Pohled ${SIDE_NAMES[side].toLowerCase()} – prázdný list, kresli.`, 'ok');
+  },
+
+  removeView: (id) => {
+    if (get().viewId === id) get().switchView(null);
+    get().patch((p) => ({ ...p, views: (p.views ?? []).filter((v) => v.id !== id) }));
+  },
+
+  setMainSide: (side) => {
+    get().patch((p) => ({ ...p, mainSide: side }));
   },
 
   flush: async () => {
