@@ -90,7 +90,8 @@ export function ObjectsDialog() {
   const close = () => useCanvas.getState().set('dialog', null);
   const project = useProjects((s) => s.current);
   const viewId = useProjects((s) => s.viewId);
-  const side: ViewSide = project ? (viewId ? project.views?.find((v) => v.id === viewId)?.side ?? 'front' : mainSideOf(project)) : 'front';
+  const live = useCanvas((s) => s.drawing);
+  const side: ViewSide = project ? (viewId ? project.views?.find((v) => v.id === viewId)?.side ?? 'front' : mainSideOf(project, live)) : 'front';
   const [mode, setMode] = useState<'elev' | 'plan'>(sideToMode(side));
   const sel = useCanvas((s) => s.drawing.entities.find((e) => e.id === s.selection));
   const host = sel?.type === 'rect' && isHost(sel) ? sel : null;

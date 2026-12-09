@@ -1,5 +1,5 @@
 import type { Dim, Entity, LineEntity, RectEntity, Vec } from '../types';
-import { add, dist, lerp, mul, norm, same, sub } from '../lib/geometry';
+import { add, dist, dot, lerp, mul, norm, same, sub } from '../lib/geometry';
 import { uid } from '../lib/id';
 
 /**
@@ -7,7 +7,8 @@ import { uid } from '../lib/id';
  *
  * Body čar, které se dotýkají (shodné souřadnice v toleranci), tvoří uzly.
  * Když se uzel posune, posunou se konce všech čar v uzlu:
- *  - nezamčená čára se natáhne / zkrátí,
+ *  - nezamčená čára se natáhne / zkrátí podél své osy; kolmá složka posunu ji posune celou
+ *    (zachová úhel) a šíří se dál z jejího druhého konce,
  *  - čára se ZAMČENOU kótou se posune celá (zachová délku) a posun se šíří dál z jejího druhého konce.
  */
 export function propagateMove(entities: Entity[], seeds: { from: Vec; delta: Vec }[], visited: Set<string>): Entity[] {
@@ -24,14 +25,18 @@ export function propagateMove(entities: Entity[], seeds: { from: Vec; delta: Vec
         if (visited.has(key) || !same(e[end], from)) continue;
         visited.add(key);
         const cur = result.get(e.id) as LineEntity;
-        if (e.dim?.locked) {
-          const other = end === 'a' ? 'b' : 'a';
-          const okey = `${e.id}:${other}`;
-          if (!visited.has(okey)) {
-            visited.add(okey);
-            queue.push({ from: e[other], delta });
-          }
-          result.set(e.id, { ...cur, a: add(e.a, delta), b: add(e.b, delta) });
+        const other = end === 'a' ? 'b' : 'a';
+        const okey = `${e.id}:${other}`;
+        // zamčená čára se posune celá; jinak se natáhne podél své osy a kolmou
+        // složku posunu přenese i na druhý konec – stěny tak drží svůj úhel
+        // (obdélník místnosti zůstane obdélníkem)
+        const u = norm(sub(e.b, e.a));
+        const along = mul(u, dot(delta, u));
+        const carry = e.dim?.locked ? delta : sub(delta, along);
+        if (!visited.has(okey) && Math.hypot(carry.x, carry.y) > 1e-6) {
+          visited.add(okey);
+          queue.push({ from: e[other], delta: carry });
+          result.set(e.id, { ...cur, [end]: add(e[end], delta), [other]: add(e[other], carry) });
         } else {
           result.set(e.id, { ...cur, [end]: add(e[end], delta) });
         }

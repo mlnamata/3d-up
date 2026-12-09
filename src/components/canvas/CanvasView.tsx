@@ -3,10 +3,10 @@ import type { Drawing, Entity, LineEntity, RectEntity, Vec } from '../../types';
 import { useCanvas, updateEntity, removeEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import { DrawingSvg, type RenderOptions } from './DrawingSvg';
-import { edgeHit, gridStep, intersectWithSegment, nearestEdge, orthoConstrain, snapPoint, type SnapResult } from '../../canvas/snapping';
+import { alignPoints, alignSnap, edgeHit, gridStep, intersectWithSegment, nearestEdge, orthoConstrain, snapPoint, type SnapResult } from '../../canvas/snapping';
 
 /** přichyceno k bodu nebo hraně jiného prvku → zvýraznit */
-const isHit = (sn: SnapResult) => sn.kind === 'point' || sn.kind === 'edge';
+const isHit = (sn: SnapResult) => sn.kind === 'point' || sn.kind === 'edge' || sn.kind === 'align';
 import { hitHandle, hitTest, type Handle } from '../../canvas/hitTest';
 import { dragLineEnd, dragRectCorner, moveEntity, resizeFronts } from '../../canvas/constraints';
 import { dist, entityPoints, normRect, pointInRect, rectContains, sub, inclination } from '../../lib/geometry';
@@ -14,6 +14,7 @@ import { uid } from '../../lib/id';
 import { num } from '../../lib/format';
 import { len } from '../../store/unitStore';
 import { mergeInRow } from '../../lib/mergeWalls';
+import { trimLine } from '../../canvas/trim';
 import { rectEdges as edgeSegs } from '../../lib/geometry';
 import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
 import { toast } from '../../store/uiStore';
@@ -24,7 +25,7 @@ const HOLD_MS = 600;
 type Op =
   | { kind: 'pan'; sx: number; sy: number; view: { x: number; y: number; scale: number } }
   | { kind: 'pinch'; d0: number; mid0: Vec; view: { x: number; y: number; scale: number } }
-  | { kind: 'line'; start: Vec; moved: boolean; downScreen: Vec }
+  | { kind: 'line'; start: Vec; moved: boolean; downScreen: Vec; fresh?: boolean }
   | { kind: 'rect'; start: Vec; moved: boolean; downScreen: Vec }
   | { kind: 'move'; id: string; ref: Vec; startWorld: Vec; base: Drawing; began: boolean; downScreen: Vec; children: string[] }
   | { kind: 'movePin'; id: string; startWorld: Vec; base: Drawing; began: boolean; downScreen: Vec }
@@ -55,10 +56,23 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
   };
   const [preview, setPreview] = useState<Preview>({});
   const [chainStart, setChainStart] = useState<Vec | null>(null);
+  /** první bod lomené čáry – klepnutím na něj se obrys uzavře */
+  const [chainOrigin, setChainOrigin] = useState<Vec | null>(null);
   const spaceDown = useRef(false);
 
   const { drawing, view } = st;
   const step = gridStep(view.scale);
+
+  /* --------------------------------------------------------- systémový zoom stránky (Safari / WKWebView) */
+  useEffect(() => {
+    const stop = (ev: Event) => ev.preventDefault();
+    document.addEventListener('gesturestart', stop);
+    document.addEventListener('gesturechange', stop);
+    return () => {
+      document.removeEventListener('gesturestart', stop);
+      document.removeEventListener('gesturechange', stop);
+    };
+  }, []);
 
   /* --------------------------------------------------------- velikost plátna */
   useEffect(() => {
@@ -66,9 +80,16 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const r = el.getBoundingClientRect();
-      const prev = useCanvas.getState().viewport;
-      useCanvas.getState().set('viewport', { w: r.width, h: r.height });
-      if (prev.w === 1000 && prev.h === 700) useCanvas.getState().fit();
+      const cs = useCanvas.getState();
+      const prev = cs.viewport;
+      if (r.width < 10 || r.height < 10 || (prev.w === r.width && prev.h === r.height)) return;
+      cs.set('viewport', { w: r.width, h: r.height });
+      if (prev.w === 1000 && prev.h === 700) return cs.fit();
+      // otočení iPadu / skrytí panelu: střed výkresu zůstane uprostřed (jen výška = klávesnice → nechat)
+      if (Math.abs(prev.w - r.width) > 1) {
+        const v = cs.view;
+        cs.setView({ ...v, x: v.x + (prev.w - r.width) / 2 / v.scale, y: v.y + (prev.h - r.height) / 2 / v.scale });
+      }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -91,6 +112,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') return s.redo();
       if (e.key === 'Escape') {
         setChainStart(null);
+        setChainOrigin(null);
         setPreview({});
         s.select(null);
         return;
@@ -123,6 +145,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
 
   useEffect(() => {
     setChainStart(null);
+    setChainOrigin(null);
     setPreview({});
   }, [st.tool]);
 
@@ -132,7 +155,8 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const toWorld = (sp: Vec): Vec => ({ x: view.x + sp.x / view.scale, y: view.y + sp.y / view.scale });
-  const tolPx = (type: string) => (type === 'touch' ? 24 : type === 'pen' ? 14 : 10);
+  // „magnet“ – dosah přichycení v px podle vstupu (prst je nejméně přesný)
+  const tolPx = (type: string) => (type === 'touch' ? 34 : type === 'pen' ? 22 : 14);
 
   const snap = (p: Vec, type: string, exclude?: Set<string>, extra?: Vec[]) =>
     snapPoint(p, drawing.entities.filter((e) => drawing.layers[e.layer].visible), {
@@ -163,6 +187,13 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
         const x = intersectWithSegment(start, o, a, b);
         if (x && dist(x, start) > 1) return { p: x, kind: 'edge', hit: edgeHit(near.e, near.edge, vis) };
       }
+      // v jedné řadě s jiným bodem (např. roh protější stěny) → skončit přesně tam
+      const L = dist(start, o);
+      if (L > 1) {
+        const u = { x: (o.x - start.x) / L, y: (o.y - start.y) / L };
+        const al = alignSnap(o, alignPoints(vis, undefined, chainOrigin ? [chainOrigin] : []), tolPx(type) / view.scale, { start, u });
+        if (al) return { p: al.p, kind: 'align', guides: al.guides };
+      }
     }
     return { p: orthoConstrain(start, raw, st.snapGrid ? Math.min(step, 10) : 0, st.angleStep), kind: 'none' as const };
   };
@@ -180,6 +211,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
       b,
       layer: st.activeLayer,
       kind: st.lineKind,
+      thickness: st.lineKind === 'wall' ? st.wallThickness : undefined,
       beam: st.lineKind === 'beam' ? defaultBeam({ role: inclination(a, b) > 80 ? 'sloupek' : inclination(a, b) > 10 ? 'krokev' : 'trám' }) : undefined,
     };
     st.commit((d) => ({ ...d, entities: [...d.entities, l] }));
@@ -281,7 +313,18 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
           return h.axis === 'x' ? { ...r, splitsX: r.splitsX.filter((_, i) => i !== h.index) } : { ...r, splitsY: r.splitsY.filter((_, i) => i !== h.index) };
         }),
       );
-    else apply((d) => removeEntity(d, h.entity.id));
+    else if (h.entity.type === 'line') {
+      // jen úsek mezi nejbližšími spoji s jinými čarami
+      const line = h.entity;
+      apply((d) => {
+        const pieces = trimLine(line, p, d.entities);
+        const i = d.entities.findIndex((x) => x.id === line.id);
+        if (i < 0) return d;
+        const ents = [...d.entities];
+        ents.splice(i, 1, ...pieces);
+        return { ...d, entities: ents };
+      });
+    } else apply((d) => removeEntity(d, h.entity.id));
   };
 
   /* --------------------------------------------------------- pointer handlers */
@@ -305,6 +348,10 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
   const onPointerDown = (e: RPE<SVGSVGElement>) => {
     const sp = toScreen(e);
     svgRef.current?.setPointerCapture(e.pointerId);
+    // první prst nového gesta: zapomenout prsty, jejichž zvednutí iOS neposlal (jinak by se z dalšího
+    // dotyku stal falešný pinch se starým bodem a zoom by uskočil)
+    if (e.pointerType === 'touch' && e.isPrimary) for (const [id, p] of pointers.current) if (p.type === 'touch') pointers.current.delete(id);
+    if (e.pointerType === 'touch' && e.isPrimary && op.current?.kind === 'pinch') op.current = null;
     pointers.current.set(e.pointerId, { ...sp, type: e.pointerType });
     if (e.pointerType === 'pen' && !st.penOnly) {
       st.set('penOnly', true);
@@ -391,12 +438,17 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
         return;
       }
       case 'line': {
-        const start = chainStart ?? snap(w, e.pointerType).p;
         if (chainStart) {
-          const end = lineEnd(chainStart, w, e.pointerType).p;
+          const cs = T(chainStart);
+          // tah začatý daleko od konce řetězu = nová samostatná čára
+          if (Math.hypot(sp.x - cs.x, sp.y - cs.y) > 40) {
+            op.current = { kind: 'line', start: snap(w, e.pointerType).p, moved: false, downScreen: sp, fresh: true };
+            return;
+          }
+          const end = lineEnd(chainStart, w, e.pointerType);
           op.current = { kind: 'line', start: chainStart, moved: false, downScreen: sp };
-          setPreview({ line: [chainStart, end] });
-        } else op.current = { kind: 'line', start, moved: false, downScreen: sp };
+          setPreview({ line: [chainStart, end.p], snap: isHit(end) ? end : undefined });
+        } else op.current = { kind: 'line', start: snap(w, e.pointerType).p, moved: false, downScreen: sp };
         return;
       }
       case 'rect': {
@@ -566,22 +618,40 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     switch (o.kind) {
       case 'line': {
         const end = lineEnd(o.start, w, e.pointerType).p;
-        if (o.moved && !chainStart) {
-          addLine(o.start, end);
+        const endChain = () => {
+          setChainStart(null);
+          setChainOrigin(null);
           setPreview({});
-        } else if (chainStart) {
-          // klepnutí na stejný bod = konec řetězu
-          if (dist(end, chainStart) * view.scale < 12) {
-            setChainStart(null);
-            setPreview({});
-          } else {
-            addLine(chainStart, end);
-            setChainStart(end);
+        };
+        /** další bod lomené čáry; klepnutí na její začátek obrys uzavře */
+        const next = (from: Vec, to: Vec) => {
+          addLine(from, to);
+          if (chainOrigin && dist(to, chainOrigin) < 0.5) {
+            toast('Obrys uzavřen.', 'ok');
+            return endChain();
           }
-        } else {
-          setChainStart(o.start);
-          setPreview({});
+          setChainStart(to);
+        };
+        if (o.fresh && !o.moved) {
+          // klepnutí daleko od konce řetězu = další bod
+          return next(chainStart!, lineEnd(chainStart!, w, e.pointerType).p);
         }
+        if (o.moved && (!chainStart || o.fresh)) {
+          // nakreslená čára → rovnou pokračuje řetěz z jejího konce, stačí klepat body
+          addLine(o.start, end);
+          setChainStart(end);
+          setChainOrigin(o.start);
+          setPreview({});
+          return;
+        }
+        if (chainStart) {
+          // klepnutí na konec řetězu = konec kreslení
+          if (dist(end, chainStart) * view.scale < 14) return endChain();
+          return next(chainStart, end);
+        }
+        setChainStart(o.start);
+        setChainOrigin(o.start);
+        setPreview({});
         return;
       }
       case 'rect': {
@@ -731,6 +801,16 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
         const tw = tag ? Math.min(260, 18 + tag.length * 7.2) : 0;
         return (
           <g pointerEvents="none">
+            {sn.guides?.map(([a, b], i) => {
+              const A = T(a);
+              const B = T(b);
+              return (
+                <g key={`g${i}`}>
+                  <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke="rgb(var(--accent))" strokeWidth={1.5} strokeDasharray="4 4" />
+                  <path d={`M ${A.x - 5} ${A.y - 5} l 10 10 m 0 -10 l -10 10`} stroke="rgb(var(--accent))" strokeWidth={2} />
+                </g>
+              );
+            })}
             {sn.hit?.segs.map(([a, b], i) => {
               const A = T(a);
               const B = T(b);
@@ -760,6 +840,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => {
               setChainStart(null);
+              setChainOrigin(null);
               setPreview({});
             }}
           >

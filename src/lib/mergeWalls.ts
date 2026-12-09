@@ -17,7 +17,7 @@ const cross = (a: Vec, b: Vec) => a.x * b.y - a.y * b.x;
 
 /** Spojí dvě čáry, pokud leží v řadě; jinak null. Výsledek má id a směr čáry `a`. */
 export function mergeTwoLines(a: LineEntity, b: LineEntity): LineEntity | null {
-  if (a.kind !== b.kind || a.layer !== b.layer) return null;
+  if (a.kind !== b.kind || a.layer !== b.layer || (a.thickness ?? 0) !== (b.thickness ?? 0)) return null;
   const d = { x: a.b.x - a.a.x, y: a.b.y - a.a.y };
   const L = Math.hypot(d.x, d.y);
   if (L < TOL) return null;

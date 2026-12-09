@@ -26,7 +26,10 @@ export function hitTest(p: Vec, d: Drawing, tol: number, opts: { pins?: boolean;
   for (const e of ents) {
     if (e.type === 'line') {
       const c = closestOnSegment(p, e.a, e.b);
-      if (c.d < tol && (!best || c.d < best.d)) best = { kind: 'line', entity: e, d: c.d };
+      // tlustá stěna se dá chytit kdekoli v její tloušťce
+      const half = e.kind === 'wall' && e.thickness ? e.thickness / 2 : 0;
+      const d = Math.max(0, c.d - half);
+      if (d < tol && (!best || d < best.d)) best = { kind: 'line', entity: e, d };
     } else {
       rectEdges(e).forEach(([a, b], i) => {
         const c = closestOnSegment(p, a, b);

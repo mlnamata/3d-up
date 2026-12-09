@@ -1,4 +1,4 @@
-import { Copy, Trash2, Lock, Unlock, Ruler, Scissors, MapPin, MousePointerClick, Combine } from 'lucide-react';
+import { Copy, Trash2, Lock, Unlock, Ruler, Scissors, MapPin, MousePointerClick, Combine, Sofa } from 'lucide-react';
 import { useCanvas, updateEntity, removeEntity } from '../../store/canvasStore';
 import { useProjects } from '../../store/projectStore';
 import type { BeamProps, BeamRole, CabinetProps, Entity, FrontType, JointType, LayerId, LineEntity, RectEntity, RectKind, WallProps } from '../../types';
@@ -60,7 +60,13 @@ export function Inspector() {
         {pin.note && <p className="mt-2 text-sm">{pin.note}</p>}
       </div>
     );
-  if (!sel) return <Empty icon={<MousePointerClick size={36} />} title="Nic není vybráno" text="Klepni na prvek ve výkresu. Dvojklepem ho rozdělíš na N stejných dílů." />;
+  if (!sel)
+    return (
+      <>
+        <Empty icon={<MousePointerClick size={36} />} title="Nic není vybráno" text="Klepni na prvek ve výkresu. Dvojklepem ho rozdělíš na N stejných dílů. Podržením prstu vybereš prvek z jakéhokoli nástroje." />
+        <FurnitureToJoiner />
+      </>
+    );
 
   const commit = (fn: (e: Entity) => Entity) => useCanvas.getState().commit((d) => updateEntity(d, sel.id, fn));
   if (sel.projFrom)
@@ -181,6 +187,40 @@ export function Inspector() {
   );
 }
 
+/* ------------------------------------------------------------------ nábytek → truhlář */
+
+/** Ze stavby (dům, byt) poslat všechen nakreslený nábytek do truhlářských podprojektů. */
+function FurnitureToJoiner() {
+  const entities = useCanvas((s) => s.drawing.entities);
+  const subs = useProjects((s) => s.current?.subprojects);
+  const isChild = useProjects((s) => !!s.current?.parent);
+  if (isChild) return null;
+  const linked = new Set((subs ?? []).map((r) => r.entityId));
+  const cabs = entities.filter((e) => e.type === 'rect' && e.kind === 'cabinet' && !e.projFrom);
+  const todo = cabs.filter((e) => !linked.has(e.id));
+  if (!cabs.length) return null;
+  return (
+    <div className="px-4 pb-4">
+      <Section title="Nábytek → truhlář">
+        <p className="text-sm text-mute mb-2">
+          Ve výkresu {cabs.length === 1 ? 'je 1 skříň' : `je ${cabs.length} skříní`}
+          {todo.length < cabs.length ? `, ${cabs.length - todo.length} už má truhlářský podprojekt` : ''}. Každá se rozkreslí zepředu jako samostatná truhlářská zakázka – rozměry se převezmou odsud a budou se měnit s domem.
+        </p>
+        <button
+          className="btn btn-sm btn-primary w-full"
+          disabled={!todo.length}
+          onClick={async () => {
+            const n = await useProjects.getState().createJoinerSubprojects();
+            toast(n ? `${n === 1 ? 'Založen 1 truhlářský podprojekt' : n < 5 ? `Založeny ${n} truhlářské podprojekty` : `Založeno ${n} truhlářských podprojektů`} – najdeš ${n === 1 ? 'ho pod skříní' : 'je pod skříněmi'} (Rozkreslit) i v seznamu zakázek.` : 'Všechny skříně už podprojekt mají.', 'ok');
+          }}
+        >
+          <Sofa size={16} /> {todo.length ? `Rozkreslit ${todo.length === 1 ? 'skříň' : `${todo.length} skříní`} v Truhláři` : 'Vše rozkresleno'}
+        </button>
+      </Section>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ spojení v řadě */
 
 /** Stěna, na kterou v jedné řadě navazuje další → nabídnout spojení do jedné dlouhé. */
@@ -240,7 +280,28 @@ function LineDims({ l }: { l: LineEntity }) {
         onToggleLock={() => useCanvas.getState().commit((d) => updateEntity(d, l.id, (x) => ({ ...(x as LineEntity), dim: l.dim ? { ...l.dim, locked: !l.dim.locked } : undefined })))}
       />
       <LineAngles l={l} />
+      {l.kind === 'wall' && <WallThicknessField l={l} />}
     </Section>
+  );
+}
+
+/** Tloušťka stěny – kreslí se jako pás, pohledy ji berou jako hloubku zdi. */
+function WallThicknessField({ l }: { l: LineEntity }) {
+  const set = (v: number) => {
+    useCanvas.getState().commit((d) => updateEntity(d, l.id, (x) => ({ ...(x as LineEntity), thickness: v })));
+    useCanvas.getState().set('wallThickness', v); // další stěny se kreslí stejně
+  };
+  return (
+    <div className="mt-3 space-y-2">
+      <NumField label="Tloušťka stěny" unit="mm" value={l.thickness ?? null} min={10} onChange={set} hint="Osa stěny je kreslená čára, tloušťka se rozloží na obě strany." />
+      <div className="flex flex-wrap gap-1.5">
+        {[100, 125, 150, 200, 300, 450].map((v) => (
+          <button key={v} className="chip tnum" aria-pressed={l.thickness === v} onClick={() => set(v)}>
+            {v} mm
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

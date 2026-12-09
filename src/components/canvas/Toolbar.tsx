@@ -165,6 +165,24 @@ const LINE_KINDS: Record<Profession, { value: LineKind; label: string }[]> = {
   ],
 };
 
+const THICK = [100, 150, 200, 300, 450];
+
+/** Tloušťka kreslené stěny – rychlá volba (příčka 10 cm … obvodová 45 cm). */
+function WallThickness() {
+  const t = useCanvas((s) => s.wallThickness);
+  return (
+    <div className="flex items-center gap-1 ml-1.5 pl-1.5 border-l border-line" role="group" aria-label="Tloušťka stěny">
+      <span className="text-[12px] font-semibold text-mute px-1 hidden lg:inline">Tloušťka</span>
+      {THICK.map((v) => (
+        <button key={v} className="chip tnum" aria-pressed={t === v} onClick={() => useCanvas.getState().set('wallThickness', v)} title={`Stěna ${v} mm`}>
+          {v / 10}
+        </button>
+      ))}
+      <span className="text-[12px] text-mute">cm</span>
+    </div>
+  );
+}
+
 /** Přepínač: stěny a příčky v jedné řadě se spojí do jedné dlouhé. */
 function MergeToggle() {
   const on = useCanvas((s) => s.mergeWalls);
@@ -195,6 +213,7 @@ export function CanvasBar({ profession }: { profession: Profession }) {
         {s.tool === 'line' && (
           <div className="float p-1 flex items-center">
             <Segmented size="sm" label="Typ čáry" value={s.lineKind} options={LINE_KINDS[profession]} onChange={(v) => s.set('lineKind', v)} />
+            {s.lineKind === 'wall' && <WallThickness />}
             {s.lineKind !== 'beam' && <MergeToggle />}
           </div>
         )}
@@ -222,15 +241,16 @@ export function CanvasBar({ profession }: { profession: Profession }) {
           className="icon-btn min-w-[64px] gap-1 text-[13px] font-bold tnum"
           aria-pressed={s.ortho}
           onClick={() => {
-            // 45° → 15° → volně → 45°
-            if (s.ortho && s.angleStep === 45) s.set('angleStep', 15);
+            // 90° (jen pravé úhly) → 45° → 15° → volně → 90°
+            if (s.ortho && s.angleStep === 90) s.set('angleStep', 45);
+            else if (s.ortho && s.angleStep === 45) s.set('angleStep', 15);
             else if (s.ortho) s.set('ortho', false);
             else {
               s.set('ortho', true);
-              s.set('angleStep', 45);
+              s.set('angleStep', 90);
             }
           }}
-          title="Úhel při kreslení: po 45°, po 15°, nebo libovolný (O)"
+          title="Úhel při kreslení: jen pravé úhly, po 45°, po 15°, nebo libovolný (O)"
           aria-label={`Úhel při kreslení: ${s.ortho ? `po ${s.angleStep}°` : 'libovolný'}`}
         >
           <Move3d size={18} />

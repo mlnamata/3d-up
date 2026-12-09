@@ -99,10 +99,10 @@ export function ParentBanner() {
       <Layers size={16} className="text-accent shrink-0" />
       <span className="flex-1 min-w-0 truncate">
         Podprojekt <b>{link.projectName}</b>
-        {host ? ` · rozměry z místnosti ${len(host.w)} × ${len(host.h, true)}` : ''}
+        {host ? ` · rozměry ${link.kind === 'cabinet' ? 'ze skříně' : 'ze stěny'} ${len(host.w)} × ${len(host.h, true)}` : ''}
       </span>
       <button className="btn btn-sm btn-ghost" onClick={() => void useProjects.getState().openParent()}>
-        <ArrowUpRight size={16} /> Otevřít místnost
+        <ArrowUpRight size={16} /> {link.kind === 'cabinet' ? 'Zpět do stavby' : 'Otevřít místnost'}
       </button>
     </div>
   );

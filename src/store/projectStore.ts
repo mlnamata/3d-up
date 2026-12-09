@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Entity, LinkTarget, Phase, Profession, Project, ProjectMeta, ViewSide } from '../types';
 import { SIDE_NAMES, mainSideOf, newView, refreshView } from '../lib/views';
-import { applyLinkSize, childDrawing, linkSize, targetName } from '../lib/subprojects';
+import { applyLinkSize, childDrawing, frontSplits, linkSize, targetName } from '../lib/subprojects';
 import { migrateProject, newProject } from '../data/defaults';
 import { deleteProject, listProjects, loadProject, saveProject, toMeta } from '../storage/db';
 import { getSyncAdapter } from '../storage/sync';
@@ -35,7 +35,9 @@ interface ProjectState {
   flush(): Promise<void>;
   sync(): Promise<void>;
   /** vytvoří podprojekt navázaný na skříň nebo stěnu místnosti a otevře ho */
-  createSubproject(target: LinkTarget, use: 'joiner' | 'builder'): Promise<void>;
+  createSubproject(target: LinkTarget, use: 'joiner' | 'builder', openIt?: boolean): Promise<void>;
+  /** všechen nábytek (skříně) bez podprojektu → truhlářské podprojekty */
+  createJoinerSubprojects(): Promise<number>;
   /** otevře nadřazený projekt (místnost) */
   openParent(): Promise<void>;
   /** přepne plátno na jiný 2D pohled (null = hlavní výkres) */
@@ -149,7 +151,8 @@ export const useProjects = create<ProjectState>((set, get) => ({
     const snap = get().snapshot();
     if (!snap) return;
     const v = newView(side, snap.drawing, mainSideOf(snap));
-    set({ current: { ...snap, views: [...(snap.views ?? []), v] } });
+    // co ukazuje hlavní výkres se od teď nemění samo
+    set({ current: { ...snap, mainSide: mainSideOf(snap), views: [...(snap.views ?? []), v] } });
     get().switchView(v.id);
     const n = v.drawing.entities.length;
     toast(n ? `Pohled ${SIDE_NAMES[side].toLowerCase()}: ${n} ${n === 1 ? 'prvek převzat' : n < 5 ? 'prvky převzaty' : 'prvků převzato'} z hlavního výkresu.` : `Pohled ${SIDE_NAMES[side].toLowerCase()} – prázdný list, kresli.`, 'ok');
@@ -182,7 +185,7 @@ export const useProjects = create<ProjectState>((set, get) => ({
     }
   },
 
-  createSubproject: async (target, use) => {
+  createSubproject: async (target, use, openIt = true) => {
     await get().flush();
     const parent = get().snapshot();
     if (!parent) return;
@@ -194,15 +197,26 @@ export const useProjects = create<ProjectState>((set, get) => ({
     const child = newProject(name, use);
     child.client = { ...parent.client };
     child.site = structuredClone(parent.site);
-    child.drawing = childDrawing(target, size, use, source);
+    child.drawing = childDrawing(target, size, use, source, target.kind === 'cabinet' && ent?.type === 'rect' ? frontSplits(ent) : undefined);
     child.parent = { ...target, projectId: parent.id, projectName: parent.name };
     const updated: Project = { ...parent, subprojects: [...(parent.subprojects ?? []), { ...target, id: child.id, name, profession: use }], updatedAt: Date.now() };
     await saveProject(child);
     await saveProject(updated);
     set({ current: updated });
     await get().refresh();
+    if (!openIt) return;
     await get().open(child.id);
     toast(`Podprojekt „${name}“ založen – rozměry ${Math.round(size.w)} × ${Math.round(size.h)} mm převzaty z místnosti.`, 'ok');
+  },
+
+  createJoinerSubprojects: async () => {
+    if (get().viewId) get().switchView(null);
+    const snap = get().snapshot();
+    if (!snap) return 0;
+    const linked = new Set((snap.subprojects ?? []).map((r) => r.entityId));
+    const cabs = snap.drawing.entities.filter((e) => e.type === 'rect' && e.kind === 'cabinet' && e.cabinet && !linked.has(e.id));
+    for (const c of cabs) await get().createSubproject({ entityId: c.id, kind: 'cabinet' }, 'joiner', false);
+    return cabs.length;
   },
 
   openParent: async () => {

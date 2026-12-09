@@ -111,6 +111,18 @@ describe('Parametrické kóty', () => {
     expect(out[2].a).toEqual({ x: 1500, y: 1000 }); // nezamčená – natažení
     expect(out[2].b).toEqual({ x: 0, y: 1000 });
   });
+
+  it('kóta stěny místnosti zachová pravé úhly sousedních stěn', () => {
+    const L = (id: string, ax: number, ay: number, bx: number, by: number): LineEntity => ({ id, type: 'line', a: { x: ax, y: ay }, b: { x: bx, y: by }, layer: 'new', kind: 'wall' });
+    const room = [L('t', 0, 0, 4000, 0), L('r', 4000, 0, 4000, 3000), L('b', 4000, 3000, 0, 3000), L('l', 0, 3000, 0, 0)];
+    const out = setLineLength(room, 'r', 5000, 'a', { locked: true, source: 'manual', at: 1 }) as LineEntity[];
+    expect(out[1].b).toEqual({ x: 4000, y: 5000 });
+    expect(out[2].a).toEqual({ x: 4000, y: 5000 });
+    expect(out[2].b).toEqual({ x: 0, y: 5000 }); // spodní stěna posunuta, ne zkosena
+    expect(out[3].a).toEqual({ x: 0, y: 5000 }); // levá stěna natažena
+    expect(out[3].b).toEqual({ x: 0, y: 0 });
+    expect(out[0]).toEqual(room[0]);
+  });
 });
 
 describe('Kalkulace', () => {

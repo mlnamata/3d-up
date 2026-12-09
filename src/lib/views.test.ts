@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Drawing, RectEntity } from '../types';
 import { emptyDrawing, defaultCabinet } from '../data/defaults';
-import { guessMainSide, newView, projectEntities, refreshView } from './views';
+import { guessMainSide, newView, projectEntities as projAll, refreshView } from './views';
+import type { LineEntity } from '../types';
+
+const projectEntities = (...a: Parameters<typeof projAll>) => projAll(...a).filter((e): e is RectEntity => e.type === 'rect');
 
 const cab = (id: string, x: number, w: number, view: 'front' | 'plan' = 'front'): RectEntity => ({
   id, type: 'rect', x, y: -2000, w, h: 2000, kind: 'cabinet', layer: 'new', splitsX: [], splitsY: [],
@@ -35,5 +38,18 @@ describe('pohledy ze všech stran', () => {
     const r = refreshView(v, main2, 'front');
     expect(r.drawing.entities.map((e) => e.id)).toContain('own');
     expect((r.drawing.entities.find((e) => e.projFrom === 'a') as RectEntity).w).toBe(900);
+  });
+  it('stěny nakreslené čarou v půdorysu → zdi v pohledech, s podlahou', () => {
+    const wall = (id: string, ax: number, ay: number, bx: number, by: number): LineEntity => ({ id, type: 'line', kind: 'wall', layer: 'existing', a: { x: ax, y: ay }, b: { x: bx, y: by }, thickness: 300 });
+    const plan: Drawing = { ...emptyDrawing(), entities: [wall('n', 0, 0, 5000, 0), wall('e', 5000, 0, 5000, 4000), wall('s', 5000, 4000, 0, 4000), wall('w', 0, 4000, 0, 0)] };
+    expect(guessMainSide(plan)).toBe('top');
+    const front = projAll(plan, 'top', 'front');
+    const rects = front.filter((e): e is RectEntity => e.type === 'rect');
+    // přední a zadní zeď mají stejný průmět → jen jednou; boční stěny jsou úzké pruhy
+    expect(rects.some((r) => Math.round(r.w) === 5000 && r.h === 2600 && r.y === -2600)).toBe(true);
+    expect(rects.filter((r) => Math.round(r.w) === 300)).toHaveLength(2);
+    expect(front.some((e) => e.type === 'line' && e.projFrom === 'floor')).toBe(true);
+    const left = projAll(plan, 'top', 'left').filter((e): e is RectEntity => e.type === 'rect');
+    expect(left.some((r) => Math.round(r.w) === 4000)).toBe(true);
   });
 });

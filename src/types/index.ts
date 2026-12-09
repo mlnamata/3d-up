@@ -83,6 +83,8 @@ export interface LineEntity extends EntityBase {
   kind: LineKind;
   dim?: Dim;
   beam?: BeamProps;
+  /** tloušťka stěny v mm (čára je osa stěny) */
+  thickness?: number;
 }
 
 export type RectKind = 'generic' | 'cabinet' | 'niche' | 'wall' | 'opening' | 'obstacle' | 'room';

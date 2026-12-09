@@ -1,4 +1,4 @@
-import type { Drawing, Entity, Project, RectEntity, SheetView, ViewSide } from '../types';
+import type { Drawing, Entity, LineEntity, Project, RectEntity, SheetView, ViewSide } from '../types';
 import { emptyDrawing } from '../data/defaults';
 import { DEFAULT_ROOM_HEIGHT } from './subprojects';
 import { uid } from './id';
@@ -21,7 +21,7 @@ export const SIDE_NAMES: Record<ViewSide, string> = {
 export const SIDES: ViewSide[] = ['front', 'left', 'right', 'back', 'top'];
 
 interface Box {
-  src: RectEntity;
+  src: Entity;
   x0: number;
   x1: number;
   y0: number;
@@ -36,14 +36,29 @@ const OBSTACLE_DEPTH = 120;
 
 /** Co ukazuje hlavní výkres, když to uživatel nezvolil: místnosti a skříně v půdorysu → shora. */
 export function guessMainSide(d: Drawing): ViewSide {
-  const plan = d.entities.some((e) => e.type === 'rect' && (e.kind === 'room' || (e.kind === 'cabinet' && e.cabinet?.view === 'plan') || e.opening?.plan));
+  const plan = d.entities.some((e) => (e.type === 'line' && e.kind === 'wall') || (e.type === 'rect' && (e.kind === 'room' || (e.kind === 'cabinet' && e.cabinet?.view === 'plan') || e.opening?.plan)));
   const front = d.entities.some((e) => e.type === 'rect' && e.kind === 'cabinet' && e.cabinet?.view !== 'plan');
   return plan && !front ? 'top' : 'front';
 }
 
+/** Výška stěn: z místnosti ve výkresu, jinak běžná světlá výška. */
+const wallHeight = (d: Drawing) => Math.max(0, ...d.entities.map((e) => (e.type === 'rect' && e.kind === 'room' ? e.room?.height ?? 0 : 0))) || DEFAULT_ROOM_HEIGHT;
+
+/** Stěna nakreslená čarou v půdorysu → kvádr (osa ± polovina tloušťky, výška stěn). */
+function wallBox(l: LineEntity, H: number): Box {
+  const dx = l.b.x - l.a.x;
+  const dy = l.b.y - l.a.y;
+  const L = Math.hypot(dx, dy) || 1;
+  const t = (l.thickness ?? 0) / 2;
+  const ex = (t * Math.abs(dy)) / L; // rozšíření kolmo na osu
+  const ey = (t * Math.abs(dx)) / L;
+  return { src: l, x0: Math.min(l.a.x, l.b.x) - ex, x1: Math.max(l.a.x, l.b.x) + ex, y0: -(Math.max(l.a.y, l.b.y) + ey), y1: -(Math.min(l.a.y, l.b.y) - ey), z0: 0, z1: H };
+}
+
 /** Kvádr prvku nakresleného v hlavním výkresu (pohled `main`). */
-function boxOf(e: Entity, main: ViewSide): Box | null {
-  if (e.type !== 'rect' || e.projFrom) return null;
+function boxOf(e: Entity, main: ViewSide, H = DEFAULT_ROOM_HEIGHT): Box | null {
+  if (e.projFrom) return null;
+  if (e.type === 'line') return main === 'top' && e.kind !== 'beam' ? wallBox(e, H) : null;
   const r = e;
   if (main === 'top') {
     // půdorys: obrazovkové y roste k čelu (dolů) → hloubka Y = -y
@@ -86,13 +101,26 @@ function project(b: Box, side: ViewSide) {
 const NAME: Partial<Record<RectEntity['kind'], string>> = { cabinet: 'Skříň', room: 'Místnost', opening: 'Otvor', obstacle: 'Překážka' };
 
 /** Průměty všech prvků hlavního výkresu do pohledu `side`. */
-export function projectEntities(main: Drawing, mainSide: ViewSide, side: ViewSide): RectEntity[] {
-  const out: RectEntity[] = [];
+export function projectEntities(main: Drawing, mainSide: ViewSide, side: ViewSide): Entity[] {
+  const out: Entity[] = [];
   const seen = new Set<string>();
-  for (const e of main.entities) {
-    const b = boxOf(e, mainSide);
-    if (!b) continue;
+  const H = wallHeight(main);
+  const boxes = main.entities.map((e) => boxOf(e, mainSide, H)).filter((b): b is Box => !!b);
+  // zdi dospodu, otvory a nábytek přes ně
+  boxes.sort((a, b) => Number(a.src.type === 'rect') - Number(b.src.type === 'rect'));
+  for (const b of boxes) {
     const q = project(b, side);
+    if (b.src.type === 'line') {
+      const l = b.src;
+      const key = [q.x, q.y, q.w, q.h].map((v) => Math.round(v)).join(',') + 'wall';
+      if (seen.has(key) || (q.w < 1 && q.h < 1)) continue;
+      seen.add(key);
+      const base = { id: uid('v_'), layer: l.layer, label: l.label || 'Stěna', linked: true, projFrom: l.id };
+      // stěna bez tloušťky viděná z boku je jen čára
+      if (q.w < 1 || q.h < 1) out.push({ ...base, type: 'line', kind: 'wall', a: { x: q.x, y: q.y }, b: { x: q.x + q.w, y: q.y + q.h } });
+      else out.push({ ...base, type: 'rect', ...q, kind: 'wall', splitsX: [], splitsY: [] });
+      continue;
+    }
     const r = b.src;
     // stejné průměty (např. skříně vedle sebe při pohledu z boku) jen jednou
     const key = [q.x, q.y, q.w, q.h].map((v) => Math.round(v)).join(',') + r.kind;
@@ -119,6 +147,13 @@ export function projectEntities(main: Drawing, mainSide: ViewSide, side: ViewSid
     if (side === 'back' && ent.splitsX.length) ent.splitsX = ent.splitsX.map((s) => q.w - s).sort((a, b) => a - b);
     out.push(ent);
   }
+  // podlaha pod pohledem
+  if (side !== 'top' && boxes.length) {
+    const xs = out.flatMap((e) => (e.type === 'rect' ? [e.x, e.x + e.w] : [e.a.x, e.b.x]));
+    const x0 = Math.min(...xs) - 300;
+    const x1 = Math.max(...xs) + 300;
+    out.unshift({ id: uid('v_'), type: 'line', kind: 'generic', layer: 'existing', label: 'Podlaha', linked: true, projFrom: 'floor', a: { x: x0, y: 0 }, b: { x: x1, y: 0 } });
+  }
   return out;
 }
 
@@ -133,4 +168,5 @@ export function newView(side: ViewSide, main: Drawing, mainSide: ViewSide): Shee
   return refreshView({ id: uid('view_'), side, name: SIDE_NAMES[side], drawing: { ...base, layers: main.layers } }, main, mainSide);
 }
 
-export const mainSideOf = (p: Project) => p.mainSide ?? guessMainSide(p.drawing);
+/** Hlavní strana projektu; `live` = aktuální kresba z plátna (projekt ve store se ukládá až při uložení). */
+export const mainSideOf = (p: Project, live?: Drawing) => p.mainSide ?? guessMainSide(live ?? p.drawing);

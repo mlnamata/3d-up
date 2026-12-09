@@ -61,7 +61,19 @@ export const targetName = (d: Drawing, t: LinkTarget) => {
 };
 
 /** Výkres nového podprojektu: pohled zepředu na stěnu nebo skříň v převzatých rozměrech. */
-export function childDrawing(t: LinkTarget, size: LinkSize, use: 'joiner' | 'builder', source?: CabinetProps): Drawing {
+/** Dělení skříně na sekce, jak ho vidí člověk stojící před čelem (zleva doprava, mm). */
+export function frontSplits(r: RectEntity): number[] {
+  const side = r.cabinet?.frontSide ?? 'bottom';
+  const rev = (xs: number[], L: number) => xs.map((s) => L - s).reverse();
+  const xs = [...r.splitsX].sort((a, b) => a - b);
+  const ys = [...r.splitsY].sort((a, b) => a - b);
+  if (side === 'bottom') return xs;
+  if (side === 'top') return rev(xs, r.w);
+  if (side === 'left') return ys;
+  return rev(ys, r.h);
+}
+
+export function childDrawing(t: LinkTarget, size: LinkSize, use: 'joiner' | 'builder', source?: CabinetProps, splits?: number[]): Drawing {
   const d = emptyDrawing();
   const host: RectEntity = {
     id: uid(),
@@ -81,8 +93,9 @@ export function childDrawing(t: LinkTarget, size: LinkSize, use: 'joiner' | 'bui
   };
   d.entities.push(host);
   if (use === 'joiner') {
-    const cols = Math.max(1, Math.round(size.w / 800));
-    const fronts = source?.fronts.length ? source.fronts.slice(0, cols) : Array.from({ length: cols }, (_, i) => (i % 2 ? 'door-r' : 'door-l'));
+    const own = splits?.filter((s) => s > 0 && s < size.w);
+    const cols = own?.length ? own.length + 1 : Math.max(1, Math.round(size.w / 800));
+    const fronts = Array.from({ length: cols }, (_, i) => source?.fronts[i] ?? (i % 2 ? 'door-r' : 'door-l'));
     d.entities.push({
       id: uid(),
       type: 'rect',
@@ -94,7 +107,7 @@ export function childDrawing(t: LinkTarget, size: LinkSize, use: 'joiner' | 'bui
       w: size.w,
       h: size.h,
       kind: 'cabinet',
-      splitsX: Array.from({ length: cols - 1 }, (_, i) => round((size.w * (i + 1)) / cols)),
+      splitsX: own?.length ? own.map(round) : Array.from({ length: cols - 1 }, (_, i) => round((size.w * (i + 1)) / cols)),
       splitsY: [],
       cabinet: defaultCabinet({ ...source, view: 'front', depth: size.depth ?? source?.depth ?? 600, fronts: fronts as CabinetProps['fronts'], fitToNiche: true }),
     });

@@ -20,8 +20,10 @@ export interface SnapHit {
 
 export interface SnapResult {
   p: Vec;
-  kind: 'point' | 'edge' | 'grid' | 'none';
+  kind: 'point' | 'edge' | 'align' | 'grid' | 'none';
   hit?: SnapHit;
+  /** vodicí čáry zarovnání: od bodu, se kterým jsem v jedné řadě, k přichycenému bodu */
+  guides?: [Vec, Vec][];
 }
 
 export interface SnapOptions {
@@ -95,8 +97,72 @@ export function snapPoint(p: Vec, entities: Entity[], o: SnapOptions): SnapResul
     const e = nearestEdge(p, entities, o.tol, o.exclude);
     if (e) return { p: e.q, kind: 'edge', hit: hitFor(e.e, entities, e.q, e.edge) };
   }
+  if (o.points) {
+    const al = alignSnap(p, alignPoints(entities, o.exclude, o.extraPoints), o.tol);
+    if (al) {
+      // nezarovnanou osu dorovnat na mřížku
+      const g = (v: number) => (o.grid ? Math.round(v / o.step) * o.step : v);
+      const q = { x: al.ax ? al.p.x : g(p.x), y: al.ay ? al.p.y : g(p.y) };
+      return { p: q, kind: 'align', guides: al.guides.map(([from]) => [from, q] as [Vec, Vec]) };
+    }
+  }
   if (o.grid) return { p: { x: Math.round(p.x / o.step) * o.step, y: Math.round(p.y / o.step) * o.step }, kind: 'grid' };
   return { p, kind: 'none' };
+}
+
+/** Body, ke kterým se dá zarovnat: konce čar a rohy obdélníků. */
+export function alignPoints(entities: Entity[], exclude?: Set<string>, extra: Vec[] = []): Vec[] {
+  const out: Vec[] = [...extra];
+  for (const e of entities) {
+    if (exclude?.has(e.id)) continue;
+    if (e.type === 'line') out.push(e.a, e.b);
+    else out.push({ x: e.x, y: e.y }, { x: e.x + e.w, y: e.y }, { x: e.x + e.w, y: e.y + e.h }, { x: e.x, y: e.y + e.h });
+  }
+  return out;
+}
+
+/**
+ * Zarovnání: bod p se přichytí na svislici / vodorovnici jiného bodu (jsem s ním „v jedné řadě“).
+ * S `ray` (start + jednotkový směr) se hledá průsečík paprsku s těmito vodicími čarami.
+ */
+export function alignSnap(
+  p: Vec,
+  pts: Vec[],
+  tol: number,
+  ray?: { start: Vec; u: Vec },
+): { p: Vec; ax: boolean; ay: boolean; guides: [Vec, Vec][] } | null {
+  const far = (q: Vec) => dist(q, p) > tol; // bod přímo pod kurzorem řeší přichycení k bodu
+  if (ray) {
+    let best: { r: Vec; q: Vec; d: number } | null = null;
+    for (const q of pts) {
+      if (!far(q) || dist(q, ray.start) < 0.5) continue;
+      for (const axis of ['x', 'y'] as const) {
+        const ux = axis === 'x' ? ray.u.x : ray.u.y;
+        if (Math.abs(ux) < 1e-6) continue;
+        const t = ((axis === 'x' ? q.x - ray.start.x : q.y - ray.start.y)) / ux;
+        if (t <= 0.5) continue;
+        const r = { x: ray.start.x + ray.u.x * t, y: ray.start.y + ray.u.y * t };
+        const d = dist(r, p);
+        if (d < tol && (!best || d < best.d - 1e-6 || (Math.abs(d - best.d) < 1e-6 && dist(q, r) < dist(best.q, best.r)))) best = { r, q, d };
+      }
+    }
+    return best ? { p: best.r, ax: true, ay: true, guides: [[best.q, best.r]] } : null;
+  }
+  let bx: Vec | null = null;
+  let by: Vec | null = null;
+  for (const q of pts) {
+    if (!far(q)) continue;
+    const dx = Math.abs(q.x - p.x);
+    const dy = Math.abs(q.y - p.y);
+    if (dx < tol && (!bx || dx < Math.abs(bx.x - p.x) - 1e-6 || (Math.abs(dx - Math.abs(bx.x - p.x)) < 1e-6 && dist(q, p) < dist(bx, p)))) bx = q;
+    if (dy < tol && (!by || dy < Math.abs(by.y - p.y) - 1e-6 || (Math.abs(dy - Math.abs(by.y - p.y)) < 1e-6 && dist(q, p) < dist(by, p)))) by = q;
+  }
+  if (!bx && !by) return null;
+  const r = { x: bx ? bx.x : p.x, y: by ? by.y : p.y };
+  const guides: [Vec, Vec][] = [];
+  if (bx) guides.push([bx, r]);
+  if (by) guides.push([by, r]);
+  return { p: r, ax: !!bx, ay: !!by, guides };
 }
 
 /** Nejbližší hrana jiného prvku v toleranci. */

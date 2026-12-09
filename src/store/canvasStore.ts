@@ -51,12 +51,14 @@ interface CanvasState {
   snapPoints: boolean;
   ortho: boolean;
   /** krok úhlu při kreslení, když je ortho zapnuté (45° nebo 15°); ortho vypnuté = libovolný úhel */
-  angleStep: 45 | 15;
+  angleStep: 90 | 45 | 15;
   showDims: boolean;
   showCollisions: boolean;
   showModules: boolean;
   /** nově nakreslená stěna se spojí se stěnou, na kterou v jedné řadě navazuje */
   mergeWalls: boolean;
+  /** tloušťka nově kreslené stěny (mm) */
+  wallThickness: number;
   /** po prvním použití Apple Pencilu kreslí jen pero, prst posouvá plátno (odmítnutí dlaně) */
   penOnly: boolean;
 
@@ -100,11 +102,12 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   snapGrid: true,
   snapPoints: true,
   ortho: true,
-  angleStep: 45,
+  angleStep: 90,
   showDims: true,
   showCollisions: true,
   showModules: false,
   mergeWalls: true,
+  wallThickness: 150,
   penOnly: false,
 
   load: (d) => {

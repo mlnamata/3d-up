@@ -88,6 +88,20 @@ export const DrawingSvg = memo(function DrawingSvg({ drawing, view, opts }: Prop
         />
       )}
 
+      {/* tloušťky stěn: jedna průhledná vrstva na hladinu, aby se rohy nepřekrývaly tmavěji */}
+      {(Object.keys(drawing.layers) as LayerId[]).map((layer) => {
+        const walls = lines.filter((l) => l.layer === layer && l.kind === 'wall' && l.thickness);
+        if (!walls.length) return null;
+        return (
+          <g key={`wb-${layer}`} opacity={layer === 'existing' ? 0.32 : 0.45} pointerEvents="none">
+            {walls.map((l) => {
+              const a = T(l.a);
+              const b = T(l.b);
+              return <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={LAYER_COLOR[layer]} strokeWidth={Math.max(4, l.thickness! * s)} strokeLinecap="square" />;
+            })}
+          </g>
+        );
+      })}
       {rects.map((r) => (
         <RectShape key={r.id} r={r} T={T} s={s} opts={opts} collidingCols={collisions.filter((c) => c.entityId === r.id).map((c) => c.column)} hl={hl.has(r.id)} />
       ))}
@@ -299,6 +313,25 @@ function LineShape({ l, T, s, opts, hl }: { l: LineEntity; T: (p: Vec) => Vec; s
         {hl && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={WARN} strokeWidth={half * 2 + 10} opacity={0.4} strokeLinecap="round" />}
         <polygon points={pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="rgb(var(--l-new) / 0.08)" stroke={color} strokeWidth={sel ? 2.5 : 1.5} />
         <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={0.8} strokeDasharray="12 4 2 4" opacity={0.6} />
+      </g>
+    );
+  }
+  if (l.kind === 'wall' && l.thickness) {
+    // pás stěny se kreslí zvlášť (viz DrawingSvg) – tady obrys výběru / neokótování a osa
+    const n = norm({ x: -(b.y - a.y), y: b.x - a.x });
+    const half = Math.max(2, (l.thickness * s) / 2);
+    const d = norm({ x: b.x - a.x, y: b.y - a.y });
+    const pts = [
+      { x: a.x + n.x * half - d.x * half, y: a.y + n.y * half - d.y * half },
+      { x: b.x + n.x * half + d.x * half, y: b.y + n.y * half + d.y * half },
+      { x: b.x - n.x * half + d.x * half, y: b.y - n.y * half + d.y * half },
+      { x: a.x - n.x * half - d.x * half, y: a.y - n.y * half - d.y * half },
+    ];
+    return (
+      <g>
+        {hl && <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={WARN} strokeWidth={half * 2 + 10} opacity={0.4} strokeLinecap="round" />}
+        {(sel || undim) && <polygon points={pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke={color} strokeWidth={sel ? 2.5 : 1.5} />}
+        <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={color} strokeWidth={1} strokeDasharray="10 4" opacity={0.7} />
       </g>
     );
   }

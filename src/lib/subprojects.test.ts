@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Drawing, LineEntity, RectEntity } from '../types';
 import { emptyDrawing, defaultCabinet } from '../data/defaults';
-import { applyLinkSize, childDrawing, linkSize, roomOf, targetName } from './subprojects';
+import { applyLinkSize, childDrawing, frontSplits, linkSize, roomOf, targetName } from './subprojects';
 
 const room: RectEntity = { id: 'room', type: 'rect', layer: 'existing', label: 'Kuchyň', x: 0, y: 0, w: 4000, h: 3000, kind: 'room', splitsX: [], splitsY: [], room: { height: 2650 } };
 const cab: RectEntity = { id: 'cab', type: 'rect', layer: 'new', x: 0, y: 0, w: 2400, h: 600, kind: 'cabinet', splitsX: [], splitsY: [], cabinet: defaultCabinet({ view: 'plan', height: 850, frontSide: 'bottom' }) };
@@ -20,6 +20,15 @@ describe('podprojekty', () => {
   it('skříň v půdorysu dá šířku, hloubku a výšku', () => {
     expect(linkSize(d(), { entityId: 'cab', kind: 'cabinet' })).toEqual({ w: 2400, h: 850, depth: 600 });
     expect(roomOf(d(), cab)?.id).toBe('room');
+  });
+  it('převezme sekce skříně tak, jak je vidí člověk před čelem', () => {
+    const c4 = { ...cab, splitsX: [600, 1200, 1800] };
+    expect(frontSplits(c4)).toEqual([600, 1200, 1800]);
+    expect(frontSplits({ ...c4, splitsX: [500], cabinet: { ...cab.cabinet!, frontSide: 'top' } })).toEqual([1900]);
+    const ch = childDrawing({ entityId: 'cab', kind: 'cabinet' }, { w: 2400, h: 850, depth: 600 }, 'joiner', cab.cabinet, frontSplits(c4));
+    const inner = ch.entities.find((e) => e.type === 'rect' && e.kind === 'cabinet') as RectEntity;
+    expect(inner.splitsX).toEqual([600, 1200, 1800]);
+    expect(inner.cabinet!.fronts).toHaveLength(4);
   });
   it('podprojekt skříně má niku a skříň v převzatých rozměrech', () => {
     const c = childDrawing({ entityId: 'cab', kind: 'cabinet' }, { w: 2400, h: 850, depth: 600 }, 'joiner', cab.cabinet);
