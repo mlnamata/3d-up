@@ -190,9 +190,22 @@ Kdy přístroj posílá paket:
 - **Techta Track:** přístroj může vysílat BLE beacon jako Track Tag, takže je vidět ve flotile nářadí.
 - **Techta Plan:** zaměření (fáze 2) zapisuje kóty z laseru i metru a úhly rohů; sklon a úhly jdou do výpočtu krovu a kuchyňských desek (fáze 3).
 
+## Bez přístroje: měření iPadem
+
+Když TM 3 není po ruce, každé měřidlo má v aplikaci náhradu z čidel iPadu (méně přesnou):
+
+| Měřidlo | iPad | Přesnost (orientačně) |
+|---|---|---|
+| Laser / metr | **Kamera (ARKit)** – zaměřovací kříž, „Bod“ na začátek a konec. Na iPadu Pro s LiDARem se měří z hloubkové mapy. Nativní plugin `ios/App/App/TechtaMeasurePlugin.swift`. | ±1 cm, s LiDARem kolem ±5 mm na pár metrů |
+| Úhloměr | **Gyroskop:** iPad zády na 1. stěnu → zachytit, na 2. stěnu → zachytit; roh = 180° − otočení. | ±1° |
+| Sklonoměr | **Akcelerometr:** iPad displejem nahoru na plochu; kalibrace na rovné ploše vyrovná fotoaparát a obal. | ±0,3° |
+
+Výpočty: `src/devices/ipadSensors.ts` (testy `ipadSensors.test.ts`). Kóty z kamery mají zdroj „kamerou iPadu“, aby bylo vidět, co je potřeba přeměřit přístrojem před výrobou.
+
 ## Co aplikace už umí
 
 - Nativní Bluetooth v aplikaci pro iPad (CoreBluetooth) a Web Bluetooth v prohlížeči; profily Techta TM 3, Bosch GLM, Leica DISTO.
 - **Simulace TM 3:** posílá skutečně zakódované pakety TLP v2 pro laser, metr i úhloměr.
-- Panel „Přístroj“ se třemi režimy – Laser · Metr · Úhloměr – stav baterie, živý úhel a sklon, pokos pro lišty, posledních 6 měření se zdrojem.
+- Panel „Přístroj“ se třemi režimy – Laser · Metr · Úhloměr – každý s přístrojem i iPadem; stav baterie, živý úhel a sklon, pokos pro lišty, posledních 6 měření se zdrojem.
+- Tlačítko „Kamerou“ přímo v numerické klávesnici kóty.
 - Režim klávesnice: hodnoty se zapíšou do otevřené numerické klávesnice.

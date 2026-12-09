@@ -156,7 +156,7 @@ function DimRow({ label, value, dim, onEdit, onToggleLock }: { label: string; va
 function LineDims({ l }: { l: LineEntity }) {
   const L = dist(l.a, l.b);
   return (
-    <Section title="Rozměr" action={<span className="text-xs text-mute">{l.dim?.source === 'laser' ? 'z dálkoměru' : l.dim?.source === 'tape' ? 'ze svinovacího metru' : l.dim ? 'zadáno' : 'neokótováno'}</span>}>
+    <Section title="Rozměr" action={<span className="text-xs text-mute">{l.dim?.source === 'laser' ? 'z dálkoměru' : l.dim?.source === 'tape' ? 'ze svinovacího metru' : l.dim?.source === 'camera' ? 'kamerou iPadu' : l.dim ? 'zadáno' : 'neokótováno'}</span>}>
       <DimRow
         label="Délka"
         value={L}

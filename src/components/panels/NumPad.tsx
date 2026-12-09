@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Delete, Lock, Unlock, Radio, ChevronsRight } from 'lucide-react';
+import { Delete, Lock, Unlock, Radio, ChevronsRight, Camera } from 'lucide-react';
+import { measureByCamera, useCameraSupport } from './DevicePanel';
 import { useCanvas } from '../../store/canvasStore';
 import { Modal, Segmented } from '../ui';
 import { applyDimension, currentSize, nextUndimensioned, type Anchor } from '../../canvas/actions';
@@ -23,6 +24,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
   const [anchor, setAnchor] = useState<Anchor>('start');
   const [locked, setLocked] = useState(true);
   const [laser, setLaser] = useState<LaserStatus>('disconnected');
+  const cam = useCameraSupport();
 
   useEffect(() => onLaserStatus((s) => setLaser(s)), []);
   useEffect(() => localStorage.setItem('dimUnit', unit), [unit]);
@@ -53,7 +55,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
     () =>
       onMeasurement((mm, source) => {
         setText(String(mm / FACTOR[unit]).replace('.', ','));
-        toast(`${source === 'tape' ? 'Svinovací metr' : 'Dálkoměr'}: ${num(mm)} mm`, 'ok');
+        toast(`${source === 'tape' ? 'Svinovací metr' : source === 'camera' ? 'Kamera iPadu' : 'Dálkoměr'}: ${num(mm)} mm`, 'ok');
         commit(mm, source, true);
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,11 +129,16 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
       <div className="mt-3 flex items-center gap-2 text-sm">
         <Radio size={18} className={laser === 'connected' ? 'text-ok' : 'text-mute'} />
         <span className="text-mute flex-1">
-          {laser === 'connected' ? 'Přístroj připojen – změř laserem nebo metrem a hodnota se zapíše sama.' : 'Přístroj nepřipojen (panel Přístroj). Režim klávesnice funguje i tak.'}
+          {laser === 'connected' ? 'Přístroj připojen – změř laserem nebo metrem a hodnota se zapíše sama.' : cam.available ? 'Přístroj nepřipojen – změř kamerou iPadu, nebo zadej ručně.' : 'Přístroj nepřipojen (panel Přístroj). Režim klávesnice funguje i tak.'}
         </span>
         {laser === 'connected' && isSimulated() && (
           <button className="btn btn-sm" onClick={() => simulateMeasurement(cur)}>
             Simulovat měření
+          </button>
+        )}
+        {cam.available && (
+          <button className="btn btn-sm" onClick={measureByCamera} title="Změřit kamerou iPadu">
+            <Camera size={16} /> Kamerou
           </button>
         )}
       </div>

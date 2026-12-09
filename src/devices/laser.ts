@@ -18,6 +18,8 @@ import { BleClient, numbersToDataView } from '@capacitor-community/bluetooth-le'
 import { TLP_MEASUREMENT, TLP_SERVICE, decodeMeasurement, encodeMeasurement, type DistanceSource } from './techtaProtocol';
 
 export type { DistanceSource } from './techtaProtocol';
+/** Odkud je délka: laser / metr přístroje, nebo kamera iPadu. */
+export type MeasureSource = DistanceSource | 'camera';
 export type LaserStatus = 'disconnected' | 'connecting' | 'connected' | 'unsupported' | 'error';
 
 export interface LaserDevice {
@@ -26,7 +28,7 @@ export interface LaserDevice {
   disconnect(): void;
 }
 
-type Listener = (mm: number, source: DistanceSource) => void;
+type Listener = (mm: number, source: MeasureSource) => void;
 type StatusListener = (s: LaserStatus, info?: string) => void;
 /** Živá telemetrie přístroje Techta: náklon, úhel ramene úhloměru a baterie (u cizích dálkoměrů se neposílá). */
 export interface DeviceTelemetry {
@@ -83,7 +85,7 @@ const setStatus = (s: LaserStatus, info?: string) => {
   statusListeners.forEach((f) => f(s, info));
 };
 /** Rozešle naměřenou délku (mm) všem posluchačům – volají ji ovladače i simulace. */
-export const emitMeasurement = (mm: number, source: DistanceSource = 'laser') => {
+export const emitMeasurement = (mm: number, source: MeasureSource = 'laser') => {
   const v = Math.round(mm);
   if (v > 0 && v < 300000) listeners.forEach((f) => f(v, source));
 };

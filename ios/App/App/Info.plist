@@ -48,7 +48,9 @@
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Techta Plan se přes Bluetooth spojí s měřicím přístrojem Techta TM 3 (laser, úhloměr, svinovací metr) a naměřené hodnoty zapíše rovnou do výkresu.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Fotka stěny nebo výkresu se vloží jako podklad pro zaměření.</string>
+	<string>Kamera iPadu měří vzdálenosti (bez přístroje Techta) a fotí stěny jako podklad pro zaměření.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Čidla pohybu iPadu měří sklon ploch a úhly rohů, když není připojený přístroj Techta.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Fotka z knihovny se vloží jako podklad pro zaměření.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

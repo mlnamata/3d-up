@@ -5,6 +5,7 @@ import Capacitor
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(TechtaPrintPlugin())
+        bridge?.registerPluginInstance(TechtaMeasurePlugin())
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {

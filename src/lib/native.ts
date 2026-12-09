@@ -40,3 +40,33 @@ export async function shareFile(blob: Blob, filename: string) {
     if (!/cancel/i.test(String((e as Error)?.message ?? e))) throw e;
   }
 }
+
+/* ------------------------------------------------------------------ měření kamerou iPadu (ARKit) */
+
+interface TechtaMeasurePlugin {
+  isAvailable(): Promise<{ available: boolean; lidar: boolean }>;
+  measureDistance(o: { title?: string }): Promise<{ distanceMm: number; lidar: boolean }>;
+}
+/** Vlastní nativní plugin (ios/App/App/TechtaMeasurePlugin.swift). */
+const TechtaMeasure = registerPlugin<TechtaMeasurePlugin>('TechtaMeasure');
+
+export interface CameraSupport {
+  available: boolean;
+  lidar: boolean;
+}
+let cameraSupport: Promise<CameraSupport> | null = null;
+/** Umí tento iPad měřit kamerou? (v prohlížeči ne) */
+export const cameraMeasureSupport = (): Promise<CameraSupport> =>
+  (cameraSupport ??= isNative() ? TechtaMeasure.isAvailable().catch(() => ({ available: false, lidar: false })) : Promise.resolve({ available: false, lidar: false }));
+
+/** Otevře měření kamerou; vrací délku v mm, nebo null při zrušení. */
+export async function measureWithCamera(title?: string): Promise<number | null> {
+  try {
+    const r = await TechtaMeasure.measureDistance({ title });
+    return r.distanceMm;
+  } catch (e) {
+    const err = e as { code?: string; message?: string };
+    if (err?.code === 'CANCELLED' || /zrušen/i.test(err?.message ?? '')) return null;
+    throw e;
+  }
+}

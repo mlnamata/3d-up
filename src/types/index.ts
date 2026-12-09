@@ -32,7 +32,7 @@ export const LAYERS: { id: LayerId; name: string }[] = [
 export interface Dim {
   /** Zamčená kóta se nemění při parametrických úpravách sousedních prvků. */
   locked: boolean;
-  source: 'manual' | 'laser' | 'tape';
+  source: 'manual' | 'laser' | 'tape' | 'camera';
   at: number;
 }
 
