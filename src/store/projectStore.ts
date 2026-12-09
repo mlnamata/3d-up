@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { Entity, Phase, Profession, Project, ProjectMeta } from '../types';
+import type { Entity, LinkTarget, Phase, Profession, Project, ProjectMeta } from '../types';
+import { applyLinkSize, childDrawing, linkSize, targetName } from '../lib/subprojects';
 import { migrateProject, newProject } from '../data/defaults';
 import { deleteProject, listProjects, loadProject, saveProject, toMeta } from '../storage/db';
 import { getSyncAdapter } from '../storage/sync';
@@ -30,6 +31,10 @@ interface ProjectState {
   snapshot(): Project | null;
   flush(): Promise<void>;
   sync(): Promise<void>;
+  /** vytvoří podprojekt navázaný na skříň nebo stěnu místnosti a otevře ho */
+  createSubproject(target: LinkTarget, use: 'joiner' | 'builder'): Promise<void>;
+  /** otevře nadřazený projekt (místnost) */
+  openParent(): Promise<void>;
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -122,11 +127,47 @@ export const useProjects = create<ProjectState>((set, get) => ({
     set({ saving: true });
     try {
       await saveProject(snap);
+      if (snap.subprojects?.length) await syncSubprojects(snap);
       set((s) => ({ saving: false, list: s.list.some((m) => m.id === snap.id) ? s.list.map((m) => (m.id === snap.id ? toMeta(snap) : m)) : [toMeta(snap), ...s.list] }));
     } catch (e) {
       set({ saving: false });
       toast(`Uložení selhalo: ${(e as Error).message}. Uvolni místo v zařízení.`, 'bad');
     }
+  },
+
+  createSubproject: async (target, use) => {
+    await get().flush();
+    const parent = get().snapshot();
+    if (!parent) return;
+    const size = linkSize(parent.drawing, target);
+    if (!size) return;
+    const ent = parent.drawing.entities.find((e) => e.id === target.entityId);
+    const source = target.kind === 'cabinet' && ent?.type === 'rect' ? ent.cabinet : undefined;
+    const name = `${parent.name} – ${targetName(parent.drawing, target)}`;
+    const child = newProject(name, use);
+    child.client = { ...parent.client };
+    child.site = structuredClone(parent.site);
+    child.drawing = childDrawing(target, size, use, source);
+    child.parent = { ...target, projectId: parent.id, projectName: parent.name };
+    const updated: Project = { ...parent, subprojects: [...(parent.subprojects ?? []), { ...target, id: child.id, name, profession: use }], updatedAt: Date.now() };
+    await saveProject(child);
+    await saveProject(updated);
+    set({ current: updated });
+    await get().refresh();
+    await get().open(child.id);
+    toast(`Podprojekt „${name}“ založen – rozměry ${Math.round(size.w)} × ${Math.round(size.h)} mm převzaty z místnosti.`, 'ok');
+  },
+
+  openParent: async () => {
+    const link = get().current?.parent;
+    if (!link) return;
+    await get().flush();
+    if (!(await loadProject(link.projectId))) {
+      toast('Nadřazený projekt už neexistuje.', 'bad');
+      return;
+    }
+    await get().open(link.projectId);
+    await get().refresh();
   },
 
   sync: async () => {
@@ -147,6 +188,42 @@ export const useProjects = create<ProjectState>((set, get) => ({
     await get().flush();
   },
 }));
+
+/**
+ * Po uložení místnosti přenese rozměry do navázaných podprojektů (stěny, skříně).
+ * Smazané podprojekty z místnosti vyřadí.
+ */
+async function syncSubprojects(parent: Project) {
+  const keep = [];
+  const changed: string[] = [];
+  for (const ref of parent.subprojects ?? []) {
+    const child = await loadProject(ref.id);
+    if (!child) continue;
+    keep.push({ ...ref, name: child.name });
+    const size = linkSize(parent.drawing, ref);
+    if (!size) continue; // prvek v místnosti byl smazán – podprojekt zůstane, jak je
+    const r = applyLinkSize(child.drawing, size);
+    const parentName = child.parent?.projectName !== parent.name;
+    if (r.changed || parentName) {
+      await saveProject({
+        ...child,
+        drawing: r.drawing,
+        parent: child.parent ? { ...child.parent, projectName: parent.name } : child.parent,
+        updatedAt: Date.now(),
+        sync: { ...child.sync, dirty: true, status: 'local' },
+      });
+      if (r.changed) changed.push(child.name);
+    }
+  }
+  const before = parent.subprojects ?? [];
+  if (keep.length !== before.length || keep.some((k, i) => k.name !== before[i].name)) {
+    const upd = { ...parent, subprojects: keep };
+    await saveProject(upd);
+    const cur = useProjects.getState().current;
+    if (cur?.id === parent.id) useProjects.setState({ current: { ...cur, subprojects: keep } });
+  }
+  if (changed.length) toast(changed.length === 1 ? `Podprojekt „${changed[0]}“ upraven podle místnosti.` : `${changed.length} podprojekty upraveny podle místnosti.`, 'ok');
+}
 
 function scheduleSave() {
   if (saveTimer) clearTimeout(saveTimer);

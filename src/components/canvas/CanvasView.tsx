@@ -12,6 +12,9 @@ import { num } from '../../lib/format';
 import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
 import { toast } from '../../store/uiStore';
 
+/** Jak dlouho podržet prst nebo pero pro výběr prvku (ms). */
+const HOLD_MS = 600;
+
 type Op =
   | { kind: 'pan'; sx: number; sy: number; view: { x: number; y: number; scale: number } }
   | { kind: 'pinch'; d0: number; mid0: Vec; view: { x: number; y: number; scale: number } }
@@ -38,6 +41,12 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
   const pointers = useRef(new Map<number, { x: number; y: number; type: string }>());
   const op = useRef<Op>(null);
   const lastTap = useRef<{ id: string; t: number } | null>(null);
+  /** podržení prstu / pera na místě → výběr prvku pod ním (z jakéhokoli nástroje) */
+  const hold = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const clearHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
   const [preview, setPreview] = useState<Preview>({});
   const [chainStart, setChainStart] = useState<Vec | null>(null);
   const spaceDown = useRef(false);
@@ -134,11 +143,11 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
     const sn = snap(raw, type, undefined, [start]);
     if (!st.ortho) return sn;
     if (sn.kind === 'point') {
-      const o = orthoConstrain(start, sn.p);
+      const o = orthoConstrain(start, sn.p, 0, st.angleStep);
       // přichycený bod leží přesně ve směru ortho → zachovat
       return { p: dist(o, sn.p) < 1 ? sn.p : o, kind: dist(o, sn.p) < 1 ? sn.kind : ('none' as const) };
     }
-    return { p: orthoConstrain(start, raw, st.snapGrid ? Math.min(step, 10) : 0), kind: 'none' as const };
+    return { p: orthoConstrain(start, raw, st.snapGrid ? Math.min(step, 10) : 0, st.angleStep), kind: 'none' as const };
   };
 
   const layerLocked = (l: Entity['layer']) => drawing.layers[l].locked || !drawing.layers[l].visible;
@@ -268,7 +277,34 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
       toast('Režim Apple Pencil: perem kreslíš, prstem posouváš a zoomuješ.', 'info');
     }
     const touches = [...pointers.current.values()].filter((p) => p.type === 'touch').length;
+    clearHold();
     if (e.pointerType === 'touch' && touches >= 2) return startPinch();
+    if (e.pointerType !== 'mouse') {
+      const pid = e.pointerId;
+      const at = toWorld(sp);
+      const tolW = (tolPx(e.pointerType) * 1.3) / view.scale;
+      hold.current = {
+        id: pid,
+        x: sp.x,
+        y: sp.y,
+        timer: setTimeout(() => {
+          hold.current = null;
+          if (!pointers.current.has(pid)) return;
+          // zrušit rozdělanou akci (kreslení, posun) a vybrat
+          const o = op.current;
+          if (o && 'began' in o && o.began && o.kind !== 'erase') useCanvas.setState({ drawing: o.base, past: useCanvas.getState().past.slice(0, -1) });
+          op.current = null;
+          setPreview({});
+          setChainStart(null);
+          const h = hitTest(at, useCanvas.getState().drawing, tolW);
+          const id = h && 'entity' in h ? h.entity.id : null;
+          st.setTool('select');
+          st.select(id);
+          navigator.vibrate?.(12);
+          toast(id ? `Vybráno: ${h && 'entity' in h ? h.entity.label || (h.entity.type === 'line' ? 'čára' : 'obdélník') : ''}` : 'Nástroj Výběr', 'info');
+        }, HOLD_MS),
+      };
+    }
 
     const panByInput = e.button === 1 || e.button === 2 || spaceDown.current || (e.pointerType === 'touch' && st.penOnly) || st.tool === 'pan';
     if (panByInput) {
@@ -364,6 +400,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
 
   const onPointerMove = (e: RPE<SVGSVGElement>) => {
     const sp = toScreen(e);
+    if (hold.current?.id === e.pointerId && Math.hypot(sp.x - hold.current.x, sp.y - hold.current.y) > 10) clearHold();
     if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { ...sp, type: e.pointerType });
     const o = op.current;
     const w = toWorld(sp);
@@ -477,6 +514,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
 
   const onPointerUp = (e: RPE<SVGSVGElement>) => {
     pointers.current.delete(e.pointerId);
+    if (hold.current?.id === e.pointerId) clearHold();
     const o = op.current;
     const sp = toScreen(e);
     const w = toWorld(sp);
@@ -534,6 +572,7 @@ export function CanvasView({ readOnly = false }: { readOnly?: boolean }) {
 
   const onPointerCancel = (e: RPE<SVGSVGElement>) => {
     pointers.current.delete(e.pointerId);
+    if (hold.current?.id === e.pointerId) clearHold();
     const o = op.current;
     if (o && 'began' in o && o.began && o.kind !== 'erase') useCanvas.setState({ drawing: o.base, past: useCanvas.getState().past.slice(0, -1) });
     op.current = null;

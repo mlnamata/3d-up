@@ -20,6 +20,7 @@ import { LayersPanel, LaserPanel, ChecklistPanel, useLaserAutoApply } from '../p
 import { storageEstimate } from '../../storage/db';
 import { ProductMark, Wordmark } from '../brand/Wordmark';
 import { toast } from '../../store/uiStore';
+import { ParentBanner } from '../panels/SubprojectPanel';
 import { LOW_BATTERY, checkDue, updateAvailable, useDevices } from '../../store/deviceStore';
 
 const PHASES: { id: Phase; name: string; hint: string; icon: React.ReactNode }[] = [
@@ -157,6 +158,7 @@ export function ProjectScreen({ project, children }: { project: Project; childre
   return (
     <div className="h-full flex flex-col">
       <TopBar project={project} />
+      <ParentBanner />
       {project.phase <= 2 ? <DrawingWorkspace project={project} /> : children}
     </div>
   );
@@ -176,6 +178,21 @@ function DevicesButton() {
       {attention && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#FF3B3E]" aria-label="vyžaduje pozornost" />}
     </button>
   );
+}
+
+/** Podprojekty hned pod svou místností; ostatní podle data úpravy. */
+function groupByParent<T extends { id: string; parentId?: string }>(list: T[]): T[] {
+  const ids = new Set(list.map((m) => m.id));
+  const top = list.filter((m) => !m.parentId || !ids.has(m.parentId));
+  const seen = new Set<string>();
+  const walk = (m: T): T[] => {
+    if (seen.has(m.id)) return [];
+    seen.add(m.id);
+    return [m, ...list.filter((c) => c.parentId === m.id).flatMap(walk)];
+  };
+  const out = top.flatMap(walk);
+  // cyklus v datech (nemělo by nastat) – nic nesmí zmizet ze seznamu
+  return [...out, ...list.filter((m) => !seen.has(m.id))];
 }
 
 export function HomeScreen() {
@@ -290,13 +307,15 @@ export function HomeScreen() {
             <Empty icon={<FolderOpen size={44} />} title="Zatím žádné zakázky" text="Napiš nahoře, co chceš dělat, nebo vyber šablonu – zakázka se uloží do zařízení a funguje i bez signálu." />
           ) : (
             <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-[2px] bg-line border border-line">
-              {list.map((m) => (
-                <li key={m.id} className="bg-panel flex flex-col">
+              {groupByParent(list).map((m) => (
+                <li key={m.id} className={`bg-panel flex flex-col ${m.parentId && list.some((x) => x.id === m.parentId) ? 'border-l-4 border-accent' : ''}`}>
                   <button className="text-left p-4 flex-1 hover:bg-raised" onClick={() => open(m.id)}>
                     <div className="flex items-center gap-1.5 mb-2 flex-wrap">
                       <span className="chip">{PROFESSIONS.find((p) => p.id === m.profession)?.name}</span>
                       <span className="chip">0{m.phase} {PHASES[m.phase - 1].name}</span>
                       {m.signed && <span className="chip text-ok border-ok/60">Podepsáno</span>}
+                      {m.parentId && <span className="chip text-accent border-accent/50">Podprojekt</span>}
+                      {!!m.subprojectCount && <span className="chip">{m.subprojectCount} {m.subprojectCount === 1 ? 'podprojekt' : m.subprojectCount < 5 ? 'podprojekty' : 'podprojektů'}</span>}
                     </div>
                     <div className="font-bold text-lg leading-snug">{m.name}</div>
                     <div className="text-sm text-mute">{m.clientName || 'bez klienta'}</div>

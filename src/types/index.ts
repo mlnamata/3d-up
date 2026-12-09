@@ -42,6 +42,8 @@ interface EntityBase {
   id: string;
   layer: LayerId;
   label?: string;
+  /** rozměr převzatý z nadřazeného projektu (místnosti) – mění se s ním */
+  linked?: boolean;
 }
 
 export type LineKind = 'generic' | 'wall' | 'beam';
@@ -81,7 +83,13 @@ export interface LineEntity extends EntityBase {
   beam?: BeamProps;
 }
 
-export type RectKind = 'generic' | 'cabinet' | 'niche' | 'wall' | 'opening' | 'obstacle';
+export type RectKind = 'generic' | 'cabinet' | 'niche' | 'wall' | 'opening' | 'obstacle' | 'room';
+
+/** Místnost v půdorysu: hrany obdélníku jsou stěny A (nahoře), B (vpravo), C (dole), D (vlevo). */
+export interface RoomProps {
+  /** světlá výška místnosti (mm) */
+  height: number;
+}
 
 export type FrontType =
   | 'none'
@@ -161,6 +169,7 @@ export interface RectEntity extends EntityBase {
   wall?: WallProps;
   opening?: OpeningProps;
   niche?: NicheMeasure;
+  room?: RoomProps;
 }
 
 export type Entity = LineEntity | RectEntity;
@@ -323,6 +332,27 @@ export interface Project {
   signature?: Signature;
   measurementClosedAt?: number;
   sync: { status: SyncStatus; lastSyncedAt?: number; dirty: boolean };
+  /** podprojekt: odkud přebírá rozměry */
+  parent?: ProjectLink;
+  /** podprojekty navázané na prvky tohoto výkresu */
+  subprojects?: SubprojectRef[];
+}
+
+/** Na co je podprojekt navázaný: skříň v půdorysu, nebo stěna místnosti. */
+export interface LinkTarget {
+  entityId: string;
+  kind: 'cabinet' | 'wall';
+  /** u stěny: hrana obdélníku místnosti (0 = A nahoře, 1 = B vpravo, 2 = C dole, 3 = D vlevo); u čáry se nevyplňuje */
+  edge?: 0 | 1 | 2 | 3;
+}
+export interface ProjectLink extends LinkTarget {
+  projectId: string;
+  projectName: string;
+}
+export interface SubprojectRef extends LinkTarget {
+  id: string;
+  name: string;
+  profession: Profession;
 }
 
 /** Lehký záznam pro seznam zakázek (bez výkresu a médií). */
@@ -335,4 +365,6 @@ export interface ProjectMeta {
   updatedAt: number;
   sync: Project['sync'];
   signed: boolean;
+  parentId?: string;
+  subprojectCount?: number;
 }

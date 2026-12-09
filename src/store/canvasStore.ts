@@ -49,6 +49,8 @@ interface CanvasState {
   snapGrid: boolean;
   snapPoints: boolean;
   ortho: boolean;
+  /** krok úhlu při kreslení, když je ortho zapnuté (45° nebo 15°); ortho vypnuté = libovolný úhel */
+  angleStep: 45 | 15;
   showDims: boolean;
   showCollisions: boolean;
   showModules: boolean;
@@ -95,6 +97,7 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   snapGrid: true,
   snapPoints: true,
   ortho: true,
+  angleStep: 45,
   showDims: true,
   showCollisions: true,
   showModules: false,

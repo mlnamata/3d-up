@@ -171,7 +171,24 @@ export function CanvasBar({ profession }: { profession: Profession }) {
       <div className="pointer-events-auto float p-1 flex items-center gap-0.5 shrink-0">
         {toggle('snapGrid', 'Přichytit k mřížce (G)', <Grid3x3 size={20} />)}
         {toggle('snapPoints', 'Přichytit k bodům', <Magnet size={20} />)}
-        {toggle('ortho', 'Ortho 0°/45°/90° (O)', <Move3d size={20} />)}
+        <button
+          className="icon-btn min-w-[64px] gap-1 text-[13px] font-bold tnum"
+          aria-pressed={s.ortho}
+          onClick={() => {
+            // 45° → 15° → volně → 45°
+            if (s.ortho && s.angleStep === 45) s.set('angleStep', 15);
+            else if (s.ortho) s.set('ortho', false);
+            else {
+              s.set('ortho', true);
+              s.set('angleStep', 45);
+            }
+          }}
+          title="Úhel při kreslení: po 45°, po 15°, nebo libovolný (O)"
+          aria-label={`Úhel při kreslení: ${s.ortho ? `po ${s.angleStep}°` : 'libovolný'}`}
+        >
+          <Move3d size={18} />
+          {s.ortho ? `${s.angleStep}°` : 'volně'}
+        </button>
         <div className="w-px h-8 bg-line mx-0.5" />
         {toggle('showDims', 'Zobrazit kóty', <Tags size={20} />)}
         {profession === 'joiner' && toggle('showCollisions', 'Kontrola kolizí otevírání', <DoorOpen size={20} />)}

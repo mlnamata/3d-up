@@ -50,12 +50,13 @@ export function snapPoint(p: Vec, entities: Entity[], o: SnapOptions): SnapResul
  * Ortho – narovnání směru na násobky 45° (0°/45°/90°…).
  * Délka se převezme z průmětu kurzoru do zvoleného směru, volitelně zaokrouhlená na krok mřížky.
  */
-export function orthoConstrain(start: Vec, p: Vec, roundTo = 0): Vec {
+export function orthoConstrain(start: Vec, p: Vec, roundTo = 0, stepDeg = 45): Vec {
   const d = sub(p, start);
   const L = len(d);
   if (L < 1e-6) return p;
   const ang = Math.atan2(d.y, d.x);
-  const snapped = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+  const st = (Math.max(1, stepDeg) * Math.PI) / 180;
+  const snapped = Math.round(ang / st) * st;
   const ux = Math.cos(snapped);
   const uy = Math.sin(snapped);
   let proj = d.x * ux + d.y * uy;

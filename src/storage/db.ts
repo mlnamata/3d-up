@@ -53,6 +53,8 @@ export const toMeta = (p: Project): ProjectMeta => ({
   updatedAt: p.updatedAt,
   sync: p.sync,
   signed: !!p.signature,
+  parentId: p.parent?.projectId,
+  subprojectCount: p.subprojects?.length || undefined,
 });
 
 export async function listProjects(): Promise<ProjectMeta[]> {

@@ -13,6 +13,10 @@ import { analyzeNiche } from '../../engines/niche';
 import { JOINT_NAMES } from '../../engines/carpenter';
 import { uid } from '../../lib/id';
 import { PresetBar } from './PresetBar';
+import { LinkPanel, RoomPanel } from './SubprojectPanel';
+import { cornerAngle, mitreCut, setCornerAngle } from '../../canvas/angle';
+import { dragLineEnd } from '../../canvas/constraints';
+import { DEFAULT_ROOM_HEIGHT } from '../../lib/subprojects';
 import { toast } from '../../store/uiStore';
 import { pickBeam, pickCabinet } from '../../store/presetStore';
 
@@ -36,6 +40,7 @@ const RECT_KINDS: { value: RectKind; label: string }[] = [
   { value: 'wall', label: 'Stěna / plocha' },
   { value: 'opening', label: 'Otvor (okno, dveře)' },
   { value: 'obstacle', label: 'Překážka (radiátor, parapet…)' },
+  { value: 'room', label: 'Místnost (půdorys se stěnami A–D)' },
 ];
 
 export function Inspector() {
@@ -79,6 +84,7 @@ export function Inspector() {
                     wall: v === 'wall' ? r.wall ?? defaultWall() : r.wall,
                     opening: v === 'opening' ? r.opening ?? { type: 'window' } : r.opening,
                     niche: v === 'niche' ? r.niche ?? emptyNiche() : r.niche,
+                    room: v === 'room' ? r.room ?? { height: DEFAULT_ROOM_HEIGHT } : r.room,
                   };
                 })
               }
@@ -104,6 +110,8 @@ export function Inspector() {
         </Section>
       )}
       {sel.type === 'rect' && sel.kind === 'niche' && <NichePanel r={sel} />}
+      {sel.type === 'rect' && sel.kind === 'room' && <RoomPanel r={sel} />}
+      <LinkPanel e={sel} />
       <Section title="Akce">
         <div className="grid grid-cols-2 gap-2">
           <button className="btn btn-sm" onClick={() => useCanvas.getState().set('dialog', { kind: 'divide', id: sel.id })}>
@@ -167,8 +175,42 @@ function LineDims({ l }: { l: LineEntity }) {
         onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: l.id })}
         onToggleLock={() => useCanvas.getState().commit((d) => updateEntity(d, l.id, (x) => ({ ...(x as LineEntity), dim: l.dim ? { ...l.dim, locked: !l.dim.locked } : undefined })))}
       />
-      <p className="text-xs text-mute mt-2">Sklon {deg(inclination(l.a, l.b))}</p>
+      <LineAngles l={l} />
     </Section>
+  );
+}
+
+/** Libovolný úhel: směr čáry a úhel rohu se sousední čárou (stěnou) zadané číslem. */
+function LineAngles({ l }: { l: LineEntity }) {
+  const entities = useCanvas((s) => s.drawing.entities);
+  const dir = ((Math.atan2(-(l.b.y - l.a.y), l.b.x - l.a.x) * 180) / Math.PI + 360) % 360;
+  const corner = cornerAngle(entities, l.id);
+  const setDir = (v: number) => {
+    const L = dist(l.a, l.b);
+    const r = (((v % 360) + 360) % 360) * (Math.PI / 180);
+    // otáčí se kolem začátku A; navázané čáry v bodě B se posunou s ním
+    useCanvas.getState().commit((d) => ({ ...d, entities: dragLineEnd(d.entities, l.id, 'b', { x: l.a.x + L * Math.cos(r), y: l.a.y - L * Math.sin(r) }) }));
+  };
+  return (
+    <div className="grid grid-cols-2 gap-2 mt-3">
+      <NumField label="Směr" unit="°" step={0.1} value={Math.round(dir * 10) / 10} onChange={setDir} hint={`sklon ${deg(inclination(l.a, l.b))}`} />
+      {corner !== null ? (
+        <NumField
+          label="Úhel rohu"
+          unit="°"
+          step={0.1}
+          value={Math.round(corner * 10) / 10}
+          min={1}
+          onChange={(v) => {
+            if (v <= 0 || v >= 360) return toast('Úhel rohu musí být mezi 0° a 360°.', 'bad');
+            useCanvas.getState().commit((d) => ({ ...d, entities: setCornerAngle(d.entities, l.id, v) }));
+          }}
+          hint={`pokos ${deg(mitreCut(corner))}`}
+        />
+      ) : (
+        <p className="text-xs text-mute self-center">Úhel rohu se ukáže, když čára navazuje na jinou.</p>
+      )}
+    </div>
   );
 }
 
@@ -179,8 +221,8 @@ function RectDims({ r }: { r: RectEntity }) {
   return (
     <Section title="Rozměry">
       <div className="space-y-2">
-        <DimRow label="Šířka" value={r.w} dim={r.dimW} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'w' })} onToggleLock={() => toggle('dimW')} />
-        <DimRow label="Výška / hloubka" value={r.h} dim={r.dimH} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'h' })} onToggleLock={() => toggle('dimH')} />
+        <DimRow label={r.kind === 'room' ? 'Stěny A a C' : 'Šířka'} value={r.w} dim={r.dimW} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'w' })} onToggleLock={() => toggle('dimW')} />
+        <DimRow label={r.kind === 'room' ? 'Stěny B a D' : 'Výška / hloubka'} value={r.h} dim={r.dimH} onEdit={() => useCanvas.getState().set('dialog', { kind: 'dimension', id: r.id, edge: 'h' })} onToggleLock={() => toggle('dimH')} />
       </div>
       {cols.length > 2 && (
         <div className="mt-3">
