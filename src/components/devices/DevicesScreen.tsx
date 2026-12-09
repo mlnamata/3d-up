@@ -27,7 +27,6 @@ import {
 import {
   bluetoothSupported,
   captureNextMeasurement,
-  connectLaser,
   disconnectLaser,
   onLaserStatus,
   onTelemetry,
@@ -60,6 +59,7 @@ import { downloadText, slug } from '../../lib/download';
 import { Modal, Section, Segmented, Switch } from '../ui';
 import { useCameraSupport } from '../panels/DevicePanel';
 import { MeasureTools } from './MeasureTools';
+import { startConnect } from './BleScanner';
 
 /* ------------------------------------------------------------------ pomocné */
 
@@ -141,7 +141,7 @@ function DeviceList() {
   const setOpen = useDevices((s) => s.setOpen);
   const { status } = useLaser();
   const busy = status === 'connecting';
-  const connect = (k: 'techta' | 'other' | 'simulated') => connectLaser(k).catch((e) => toast(`Připojení se nepovedlo: ${(e as Error).message}`, 'bad'));
+  const connect = startConnect;
 
   return (
     <div className="max-w-[1100px] mx-auto p-4 pb-10">
@@ -166,6 +166,7 @@ function DeviceList() {
       </section>
 
       <p className="eyebrow">Přístroje</p>
+      <AutoConnectSwitch />
       {devices.length === 0 ? (
         <div className="card p-6 my-3 text-center">
           <Ruler size={36} className="mx-auto text-mute" />
@@ -188,6 +189,17 @@ function DeviceList() {
 
       <p className="eyebrow mt-8">Tento iPad</p>
       <ThisIpad />
+    </div>
+  );
+}
+
+function AutoConnectSwitch() {
+  const auto = useDevices((s) => s.autoConnect);
+  const setAuto = useDevices((s) => s.setAutoConnect);
+  return (
+    <div className="card px-4 my-3">
+      <Switch label="Připojovat přístroje automaticky" checked={auto} onChange={setAuto} />
+      <p className="text-sm text-mute pb-3 -mt-1">Jakmile zapneš přístroj, který už byl s tímto iPadem spárovaný, připojí se sám – stačí mít otevřenou aplikaci.</p>
     </div>
   );
 }
@@ -337,7 +349,7 @@ function DeviceDetail({ dev }: { dev: OwnedDevice }) {
           ) : (
             <button
               className="btn btn-brand"
-              onClick={() => connectLaser(dev.simulated ? 'simulated' : techta ? 'techta' : 'other').catch((e) => toast(`Připojení se nepovedlo: ${(e as Error).message}`, 'bad'))}
+              onClick={() => startConnect(dev.simulated ? 'simulated' : techta ? 'techta' : 'other')}
             >
               <Bluetooth size={18} /> Připojit
             </button>

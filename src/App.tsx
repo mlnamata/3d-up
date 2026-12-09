@@ -6,6 +6,7 @@ import { ProductionView } from './components/production/ProductionView';
 import { ClientView } from './components/client/ClientView';
 import { requestPersistence } from './storage/db';
 import { DevicesScreen } from './components/devices/DevicesScreen';
+import { BleScanner, useAutoConnect } from './components/devices/BleScanner';
 import { useDeviceRegistry } from './components/devices/useDeviceRegistry';
 
 export default function App() {
@@ -13,6 +14,7 @@ export default function App() {
   const refresh = useProjects((s) => s.refresh);
   const theme = useUi((s) => s.theme);
   useDeviceRegistry();
+  useAutoConnect();
 
   useEffect(() => {
     void refresh();
@@ -35,6 +37,7 @@ export default function App() {
         <HomeScreen />
       )}
       <DevicesScreen />
+      <BleScanner />
       <Toasts />
     </>
   );

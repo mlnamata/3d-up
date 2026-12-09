@@ -65,3 +65,15 @@ describe('měřicí nástroje', () => {
     expect(stakeOut(1805, 600, 600).remaining).toBe(-5);
   });
 });
+
+describe('hledání přístrojů', () => {
+  it('pozná dálkoměr podle jména nebo služby', async () => {
+    const { recognizeDevice } = await import('../devices/laser');
+    const { TLP_SERVICE } = await import('../devices/techtaProtocol');
+    expect(recognizeDevice('XY', [TLP_SERVICE.toUpperCase()])).toBe('techta-tm3');
+    expect(recognizeDevice('Techta TM 3')).toBe('techta-tm3');
+    expect(recognizeDevice('GLM 50 C')).toBe('bosch-glm');
+    expect(recognizeDevice('DISTO D2')).toBe('leica-disto');
+    expect(recognizeDevice('AirPods Pro')).toBeNull();
+  });
+});

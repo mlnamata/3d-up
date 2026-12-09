@@ -52,6 +52,8 @@ export interface OwnedDevice {
   correction?: { laser?: number; tape?: number };
   /** datum nákupu (YYYY-MM-DD) – hlídání záruky */
   purchasedAt?: string;
+  /** Bluetooth ID v tomto iPadu – automatické připojení */
+  bleId?: string;
   /** posledních 200 měření – export do CSV */
   log?: LogEntry[];
 }
@@ -144,6 +146,9 @@ interface DeviceState {
   seen(id: string, patch: { battery?: number; measured?: boolean }): void;
   /** naposledy připojený přístroj – rychlé znovupřipojení */
   lastConnectedId: string | null;
+  /** připojovat známé přístroje automaticky, jakmile jsou v dosahu */
+  autoConnect: boolean;
+  setAutoConnect(v: boolean): void;
   update(id: string, patch: Partial<Pick<OwnedDevice, 'name' | 'holder' | 'note' | 'firmware' | 'purchasedAt' | 'correction'>>): void;
   log(id: string, e: LogEntry): void;
   clearLog(id: string): void;
@@ -167,6 +172,15 @@ export const useDevices = create<DeviceState>((set, get) => {
     connectedId: null,
     lastConnectedId: typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY + '.last'),
     open: null,
+    autoConnect: typeof localStorage === 'undefined' ? true : localStorage.getItem(KEY + '.auto') !== '0',
+    setAutoConnect: (v) => {
+      try {
+        localStorage.setItem(KEY + '.auto', v ? '1' : '0');
+      } catch {
+        /* nevadí */
+      }
+      set({ autoConnect: v });
+    },
     setOpen: (open) => set({ open }),
     register: (c) => {
       if (!c) {
@@ -176,7 +190,7 @@ export const useDevices = create<DeviceState>((set, get) => {
       const now = Date.now();
       const existing = get().devices.find((d) => d.id === c.id);
       const dev: OwnedDevice = existing
-        ? { ...existing, firmware: c.firmware ?? existing.firmware, serial: c.serial ?? existing.serial, lastSeenAt: now }
+        ? { ...existing, firmware: c.firmware ?? existing.firmware, serial: c.serial ?? existing.serial, bleId: c.bleId ?? existing.bleId, lastSeenAt: now }
         : {
             id: c.id,
             model: c.model,
@@ -184,6 +198,7 @@ export const useDevices = create<DeviceState>((set, get) => {
             serial: c.serial,
             firmware: c.firmware,
             simulated: c.simulated,
+            bleId: c.bleId,
             addedAt: now,
             lastSeenAt: now,
             measurements: 0,

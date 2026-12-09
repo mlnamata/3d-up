@@ -43,6 +43,8 @@ export interface ConnectedDevice {
   simulated: boolean;
   /** přijímá příkazy (nastavení, pípnutí) – jen protokol TLP */
   controllable: boolean;
+  /** Bluetooth ID v tomto iPadu – pro automatické znovupřipojení */
+  bleId?: string;
 }
 let device: ConnectedDevice | null = null;
 const deviceListeners = new Set<(d: ConnectedDevice | null) => void>();
@@ -249,16 +251,17 @@ class NativeBleLaser implements LaserDevice {
   name = 'Bluetooth přístroj';
   private deviceId: string | null = null;
   private tlp = false;
-  constructor(private onlyTechta: boolean) {}
+  constructor(private target: { deviceId: string; name?: string }) {}
 
   async connect() {
-    setStatus('connecting');
+    setStatus('connecting', this.target.name);
     try {
       await BleClient.initialize({ androidNeverForLocation: true });
-      const dev = await BleClient.requestDevice(this.onlyTechta ? { services: [TLP_SERVICE] } : { optionalServices: PROFILES.map((p) => p.service) });
+      // přístroj vybraný v našem okně hledání (vlastní okno místo systémového – to na iPadu nejde zavřít)
+      const dev = { deviceId: this.target.deviceId, name: this.target.name };
       this.deviceId = dev.deviceId;
       this.name = dev.name ?? this.name;
-      await BleClient.connect(dev.deviceId, () => setStatus('disconnected'));
+      await withTimeout(BleClient.connect(dev.deviceId, () => setStatus('disconnected')), 15000, 'Přístroj neodpovídá – je zapnutý a blízko iPadu?');
       for (const prof of PROFILES) {
         try {
           await BleClient.startNotifications(dev.deviceId, prof.service, prof.characteristic, (dv) => deliver(prof, dv));
@@ -268,13 +271,14 @@ class NativeBleLaser implements LaserDevice {
           const firmware = await read(DIS_FIRMWARE);
           this.tlp = prof.model === 'techta-tm3';
           setStatus('connected', `${this.name} · ${prof.label}`);
-          announce({ id: serial || dev.deviceId, name: this.name, model: prof.model, firmware, serial, simulated: false, controllable: this.tlp });
+          announce({ id: serial || dev.deviceId, name: this.name, model: prof.model, firmware, serial, simulated: false, controllable: this.tlp, bleId: dev.deviceId });
           return;
         } catch {
           /* zkusíme další profil */
         }
       }
-      throw new Error('Zařízení nemá známou měřicí službu.');
+      await BleClient.disconnect(dev.deviceId).catch(() => undefined);
+      throw new Error('Tohle zařízení není podporovaný dálkoměr (Techta TM 3, Bosch GLM, Leica DISTO).');
     } catch (e) {
       const msg = (e as Error).message ?? String(e);
       setStatus('error', /cancel/i.test(msg) ? 'Výběr přístroje zrušen.' : /unauthori|denied|disabled|off/i.test(msg) ? 'Bluetooth je vypnutý nebo aplikace nemá povolení (Nastavení → Techta Plan → Bluetooth).' : msg);
@@ -290,6 +294,44 @@ class NativeBleLaser implements LaserDevice {
     await BleClient.write(this.deviceId, TLP_SERVICE, TLP_CONTROL, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   }
 }
+
+const withTimeout = <T,>(p: Promise<T>, ms: number, msg: string) =>
+  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
+/* ------------------------------------------------------------------ hledání přístrojů (aplikace) */
+
+export interface FoundDevice {
+  deviceId: string;
+  name: string;
+  rssi?: number;
+  /** rozpoznaný model; null = neznámé zařízení */
+  model: DeviceModel | null;
+}
+
+/** Pozná dálkoměr podle inzerované služby nebo jména. */
+export const recognizeDevice = (name: string, uuids: string[] = []): DeviceModel | null => {
+  const u = uuids.map((x) => x.toLowerCase());
+  if (u.includes(TLP_SERVICE) || /techta|\btm ?3\b/i.test(name)) return 'techta-tm3';
+  if (u.includes(PROFILES[1].service) || /\bglm\b|bosch/i.test(name)) return 'bosch-glm';
+  if (u.includes(PROFILES[2].service) || /disto|leica/i.test(name)) return 'leica-disto';
+  return null;
+};
+
+/**
+ * Spustí hledání Bluetooth zařízení v okolí. Vrací funkci pro zastavení.
+ * Hlásí i neznámá pojmenovaná zařízení – dálkoměry jiných značek často neinzerují službu.
+ */
+export async function scanDevices(onFound: (d: FoundDevice) => void): Promise<() => Promise<void>> {
+  await BleClient.initialize({ androidNeverForLocation: true });
+  if (!(await BleClient.isEnabled().catch(() => true))) throw new Error('Bluetooth je vypnutý – zapni ho v Ovládacím centru iPadu.');
+  await BleClient.requestLEScan({}, (r) => {
+    const name = r.localName || r.device.name;
+    if (!name) return; // bezejmenná zařízení (sluchátka, hodinky…) nezobrazujeme
+    onFound({ deviceId: r.device.deviceId, name, rssi: r.rssi, model: recognizeDevice(name, r.uuids) });
+  });
+  return () => BleClient.stopLEScan().catch(() => undefined);
+}
+export const openBluetoothSettings = () => BleClient.openAppSettings().catch(() => undefined);
 
 /* ------------------------------------------------------------------ prohlížeč (Web Bluetooth) */
 
@@ -439,12 +481,18 @@ class SimulatedLaser implements LaserDevice {
 }
 
 /** techta = jen přístroje Techta, other = libovolný BLE dálkoměr (Bosch, Leica), simulated = bez hardwaru */
-export async function connectLaser(kind: 'techta' | 'other' | 'simulated') {
+export async function connectLaser(kind: 'techta' | 'other' | 'simulated', target?: { deviceId: string; name?: string }) {
+  userDisconnected = false;
   current?.disconnect();
-  current = kind === 'simulated' ? new SimulatedLaser() : isNativeApp() ? new NativeBleLaser(kind === 'techta') : new WebBluetoothLaser();
+  if (kind !== 'simulated' && isNativeApp() && !target) throw new Error('V aplikaci vyber přístroj v okně hledání.');
+  current = kind === 'simulated' ? new SimulatedLaser() : target ? new NativeBleLaser(target) : new WebBluetoothLaser();
   await current.connect();
 }
+/** Uživatel přístroj odpojil sám – automatické připojení ho do dalšího spuštění aplikace nechá být. */
+let userDisconnected = false;
+export const wasDisconnectedByUser = () => userDisconnected;
 export const disconnectLaser = () => {
+  userDisconnected = true;
   current?.disconnect();
   current = null;
 };

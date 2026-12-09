@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bluetooth, BluetoothOff, FlaskConical, Keyboard, BatteryMedium, Crosshair, Ruler, TriangleRight, Scissors, Camera, Tablet, RotateCcw, Settings2, ChevronRight } from 'lucide-react';
 import { useDevices } from '../../store/deviceStore';
+import { startConnect } from '../devices/BleScanner';
 import { useCanvas } from '../../store/canvasStore';
 import { Section, Segmented } from '../ui';
 import { toast } from '../../store/uiStore';
 import {
   bluetoothSupported,
-  connectLaser,
   disconnectLaser,
   emitMeasurement,
   isSimulated,
@@ -202,14 +202,14 @@ export function LaserPanel() {
         </div>
         {!connected ? (
           <div className="space-y-2 mb-3">
-            <button className="btn btn-brand w-full" disabled={!bluetoothSupported()} onClick={() => connectLaser('techta').catch(() => undefined)}>
+            <button className="btn btn-brand w-full" disabled={!bluetoothSupported()} onClick={() => startConnect('techta')}>
               <Bluetooth size={18} /> Připojit Techta TM 3
             </button>
             <div className="grid grid-cols-2 gap-2">
-              <button className="btn btn-sm" disabled={!bluetoothSupported()} onClick={() => connectLaser('other').catch(() => undefined)}>
+              <button className="btn btn-sm" disabled={!bluetoothSupported()} onClick={() => startConnect('other')}>
                 <Bluetooth size={16} /> Bosch / Leica
               </button>
-              <button className="btn btn-sm" onClick={() => connectLaser('simulated')}>
+              <button className="btn btn-sm" onClick={() => startConnect('simulated')}>
                 <FlaskConical size={16} /> Simulace TM 3
               </button>
             </div>
