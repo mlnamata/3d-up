@@ -11,6 +11,8 @@ import { analyzeNiche } from '../../engines/niche';
 import { fingerprint } from '../../engines';
 import { sheetById, SUBSTRATES, blockById } from '../../data/materials';
 import { StockPlans } from '../production/ProductionView';
+import { printPage } from '../../lib/native';
+import { toast } from '../../store/uiStore';
 import { PROFESSIONS } from '../../types';
 
 /** Statický výkres přizpůsobený zadanému rozměru (pro PDF). */
@@ -321,7 +323,7 @@ export function ExportPreview({ title, onClose, children }: { title: string; onC
     <div className="print-host fixed inset-0 z-50 bg-[#5b6068] flex flex-col">
       <div className="no-print flex items-center gap-2 px-4 py-2 bg-panel border-b border-line">
         <h2 className="font-bold text-lg flex-1">{title}</h2>
-        <button className="btn btn-primary" onClick={() => window.print()}>
+        <button className="btn btn-primary" onClick={() => printPage(title).catch((e) => toast(`Tisk se nezdařil: ${(e as Error).message ?? e}`, 'bad'))}>
           <Printer size={18} /> Uložit jako PDF / tisk
         </button>
         <button className="icon-btn" onClick={onClose} aria-label="Zavřít náhled">

@@ -6,6 +6,7 @@ import { applyDimension, currentSize, nextUndimensioned, type Anchor } from '../
 import { onMeasurement, onLaserStatus, simulateMeasurement, isSimulated, type LaserStatus } from '../../devices/laser';
 import { num } from '../../lib/format';
 import { toast } from '../../store/uiStore';
+import type { Dim } from '../../types';
 
 type Unit = 'mm' | 'cm' | 'm';
 const FACTOR: Record<Unit, number> = { mm: 1, cm: 10, m: 1000 };
@@ -32,7 +33,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
     return text && Number.isFinite(v) ? v * FACTOR[unit] : null;
   })();
 
-  const commit = (mm: number | null, source: 'manual' | 'laser', next = false) => {
+  const commit = (mm: number | null, source: Dim['source'], next = false) => {
     if (mm === null || mm <= 0) return;
     applyDimension(id, edge, Math.round(mm * 10) / 10, anchor, locked, source);
     if (next) {
@@ -50,10 +51,10 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
   // hodnota z Bluetooth dálkoměru se zapíše rovnou do vybrané čáry
   useEffect(
     () =>
-      onMeasurement((mm) => {
+      onMeasurement((mm, source) => {
         setText(String(mm / FACTOR[unit]).replace('.', ','));
-        toast(`Dálkoměr: ${num(mm)} mm`, 'ok');
-        commit(mm, 'laser', true);
+        toast(`${source === 'tape' ? 'Svinovací metr' : 'Dálkoměr'}: ${num(mm)} mm`, 'ok');
+        commit(mm, source, true);
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, edge, anchor, locked, unit],
@@ -126,7 +127,7 @@ export function NumPad({ id, edge }: { id: string; edge?: 'w' | 'h' }) {
       <div className="mt-3 flex items-center gap-2 text-sm">
         <Radio size={18} className={laser === 'connected' ? 'text-ok' : 'text-mute'} />
         <span className="text-mute flex-1">
-          {laser === 'connected' ? 'Dálkoměr připojen – změř a hodnota se zapíše sama.' : 'Dálkoměr nepřipojen (panel Dálkoměr). HID dálkoměr funguje i tak.'}
+          {laser === 'connected' ? 'Přístroj připojen – změř laserem nebo metrem a hodnota se zapíše sama.' : 'Přístroj nepřipojen (panel Přístroj). Režim klávesnice funguje i tak.'}
         </span>
         {laser === 'connected' && isSimulated() && (
           <button className="btn btn-sm" onClick={() => simulateMeasurement(cur)}>

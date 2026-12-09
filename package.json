@@ -3,15 +3,22 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Zaměření & výroba – PWA pro truhláře, tesaře a stavaře (iPad + Apple Pencil)",
+  "description": "Techta Plan – nativní aplikace pro iPad: náčrt, zaměření, výroba a nabídka pro truhláře, tesaře a stavaře. Přístroj Techta TM 3 (laser, úhloměr, metr).",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "ios:sync": "npm run build && cap sync ios",
+    "ios:open": "cap open ios"
   },
   "dependencies": {
+    "@capacitor-community/bluetooth-le": "~8.4.0",
+    "@capacitor/core": "~8.3.8",
+    "@capacitor/filesystem": "~8.1.6",
+    "@capacitor/ios": "~8.3.8",
+    "@capacitor/share": "~8.0.3",
     "lucide-react": "^1.89.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
@@ -19,6 +26,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "~8.3.8",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -27,7 +35,6 @@
     "tailwindcss": "^3.4.19",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   }
 }

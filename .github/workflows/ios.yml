@@ -1,0 +1,94 @@
+# Nativní aplikace Techta Plan pro iPad.
+# 1) build: vždy – testy, web, a kontrolní překlad iOS aplikace pro simulátor (bez podpisu).
+# 2) testflight: jen když jsou v repozitáři nastavené Apple secrety – podepíše build a nahraje ho
+#    do TestFlightu, odkud se aplikace nainstaluje na iPad (aplikace TestFlight z App Store).
+#
+# Secrety (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID          10místné Team ID z developer.apple.com → Membership
+#   ASC_KEY_ID             Key ID klíče App Store Connect API (Users and Access → Integrations → Keys, role Admin)
+#   ASC_ISSUER_ID          Issuer ID ze stejné stránky
+#   ASC_KEY_P8             obsah staženého souboru AuthKey_XXXX.p8
+name: iOS aplikace
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['src/**', 'ios/**', 'public/**', 'index.html', 'package.json', 'package-lock.json', 'capacitor.config.json', 'vite.config.ts', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Překlad pro simulátor (bez podpisu)
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build | tail -n 60
+          test "${PIPESTATUS[0]}" -eq 0
+
+  testflight:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Jsou nastavené Apple secrety?
+        id: check
+        run: |
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TestFlight přeskočen – chybí Apple secrety (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8)."
+          fi
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/checkout@v4
+      - if: steps.check.outputs.ok == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.check.outputs.ok == 'true'
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - if: steps.check.outputs.ok == 'true'
+        name: Web a synchronizace do iOS
+        run: npm ci && npm run build && npx cap sync ios
+      - if: steps.check.outputs.ok == 'true'
+        name: Archiv a nahrání do TestFlightu
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/TechtaPlan.xcarchive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            "${AUTH[@]}" archive | tail -n 60
+          test "${PIPESTATUS[0]}" -eq 0
+          sed "s/TEAM_ID/$APPLE_TEAM_ID/" ios/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive -archivePath build/TechtaPlan.xcarchive \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath build/export "${AUTH[@]}"
+          rm -f "$KEY"

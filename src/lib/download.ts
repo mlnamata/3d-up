@@ -1,4 +1,12 @@
+import { isNative, shareFile } from './native';
+import { toast } from '../store/uiStore';
+
+/** Uloží soubor – v aplikaci pro iPad přes nabídku Sdílet, v prohlížeči klasickým stažením. */
 export function downloadBlob(blob: Blob, filename: string) {
+  if (isNative()) {
+    shareFile(blob, filename).catch((e) => toast(`Soubor nelze uložit: ${(e as Error).message ?? e}`, 'bad'));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

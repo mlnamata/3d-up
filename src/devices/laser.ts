@@ -1,20 +1,23 @@
 /**
- * Napojení Bluetooth laserových dálkoměrů přes Web Bluetooth API.
- * Primární zařízení je Techta Laser TL 50 (vlastní protokol TLP – techtaProtocol.ts),
- * podporované jsou i Bosch GLM a Leica DISTO.
+ * Měřicí přístroje přes Bluetooth LE.
+ * Primární zařízení je Techta TM 3 – laserový dálkoměr, úhloměr a svinovací metr v jednom těle
+ * (vlastní protokol TLP – techtaProtocol.ts). Podporované jsou i Bosch GLM a Leica DISTO.
  *
- * Podpora prohlížečů: Chrome/Edge (Android, desktop), na iPadu prohlížeč Bluefy.
- * Safari na iPadOS Web Bluetooth nepodporuje – tam použij:
- *   a) režim „klávesnice“ (HID) – Leica DISTO a některé Bosch GLM umí posílat hodnotu jako stisky kláves,
- *      numerická klávesnice v aplikaci je zachytí, nebo
- *   b) simulaci pro testování.
+ * Přenos:
+ *  - nativní aplikace pro iPad (Capacitor) → CoreBluetooth přes @capacitor-community/bluetooth-le,
+ *  - prohlížeč → Web Bluetooth (Chrome/Edge; Safari ho nemá),
+ *  - režim „klávesnice“ (HID) přístroje funguje všude bez párování v aplikaci,
+ *  - simulace pro vývoj a předvádění (posílá skutečně zakódované pakety TLP).
  *
- * UUID služeb vychází z veřejně zdokumentovaných open-source integrací; před nasazením
+ * UUID služeb Bosch/Leica vychází z veřejně zdokumentovaných open-source integrací; před nasazením
  * je ověř s konkrétním modelem a verzí firmware.
  */
 
-import { TLP_MEASUREMENT, TLP_SERVICE, decodeMeasurement, encodeMeasurement } from './techtaProtocol';
+import { Capacitor } from '@capacitor/core';
+import { BleClient, numbersToDataView } from '@capacitor-community/bluetooth-le';
+import { TLP_MEASUREMENT, TLP_SERVICE, decodeMeasurement, encodeMeasurement, type DistanceSource } from './techtaProtocol';
 
+export type { DistanceSource } from './techtaProtocol';
 export type LaserStatus = 'disconnected' | 'connecting' | 'connected' | 'unsupported' | 'error';
 
 export interface LaserDevice {
@@ -23,12 +26,14 @@ export interface LaserDevice {
   disconnect(): void;
 }
 
-type Listener = (mm: number) => void;
+type Listener = (mm: number, source: DistanceSource) => void;
 type StatusListener = (s: LaserStatus, info?: string) => void;
-/** Telemetrie přístroje Techta: náklon a baterie (u cizích dálkoměrů se neposílá). */
+/** Živá telemetrie přístroje Techta: náklon, úhel ramene úhloměru a baterie (u cizích dálkoměrů se neposílá). */
 export interface DeviceTelemetry {
   pitchDeg?: number;
   rollDeg?: number;
+  /** úhel sklopného ramene úhloměru 0–360° */
+  angleDeg?: number;
   battery?: number;
   lowBattery?: boolean;
   fromRear?: boolean;
@@ -46,11 +51,13 @@ export const onTelemetry = (fn: TelemetryListener) => {
   };
 };
 const emitTelemetry = (t: DeviceTelemetry) => {
-  telemetry = { ...telemetry, ...t };
+  const defined = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined));
+  telemetry = { ...telemetry, ...defined };
   telemetryListeners.forEach((f) => f(telemetry));
 };
 const statusListeners = new Set<StatusListener>();
 let status: LaserStatus = 'disconnected';
+let statusInfo: string | undefined;
 let current: LaserDevice | null = null;
 
 export const onMeasurement = (fn: Listener) => {
@@ -61,29 +68,31 @@ export const onMeasurement = (fn: Listener) => {
 };
 export const onLaserStatus = (fn: StatusListener) => {
   statusListeners.add(fn);
-  fn(status);
+  fn(status, statusInfo);
   return () => {
     statusListeners.delete(fn);
   };
 };
 const setStatus = (s: LaserStatus, info?: string) => {
   status = s;
+  statusInfo = info;
   if (s !== 'connected') {
     telemetry = {};
     telemetryListeners.forEach((f) => f(telemetry));
   }
   statusListeners.forEach((f) => f(s, info));
 };
-/** Rozešle naměřenou hodnotu (mm) všem posluchačům – volají ji ovladače i simulace. */
-export const emitMeasurement = (mm: number) => {
+/** Rozešle naměřenou délku (mm) všem posluchačům – volají ji ovladače i simulace. */
+export const emitMeasurement = (mm: number, source: DistanceSource = 'laser') => {
   const v = Math.round(mm);
-  if (v > 0 && v < 300000) listeners.forEach((f) => f(v));
+  if (v > 0 && v < 300000) listeners.forEach((f) => f(v, source));
 };
 
 /* ------------------------------------------------------------------ profily zařízení */
 
 interface Reading {
   mm?: number;
+  source?: DistanceSource;
   telemetry?: DeviceTelemetry;
 }
 
@@ -105,14 +114,15 @@ function handleTlp(dv: DataView): Reading | null {
   lastSeq = r.seq;
   return {
     mm: r.error ? undefined : r.distanceMm,
-    telemetry: { pitchDeg: r.pitchDeg, rollDeg: r.rollDeg, battery: r.battery, lowBattery: r.lowBattery, fromRear: r.fromRear },
+    source: r.source,
+    telemetry: { pitchDeg: r.pitchDeg, rollDeg: r.rollDeg, angleDeg: r.angleDeg, battery: r.battery, lowBattery: r.lowBattery, fromRear: r.fromRear },
   };
 }
 
 const PROFILES: Profile[] = [
   {
-    id: 'techta-tl50',
-    label: 'Techta Laser TL 50',
+    id: 'techta-tm3',
+    label: 'Techta TM 3',
     service: TLP_SERVICE,
     characteristic: TLP_MEASUREMENT,
     parse: handleTlp,
@@ -134,7 +144,54 @@ const PROFILES: Profile[] = [
   },
 ];
 
-export const bluetoothSupported = () => typeof navigator !== 'undefined' && 'bluetooth' in navigator;
+function deliver(prof: Profile, dv: DataView) {
+  const r = prof.parse(dv);
+  if (r?.telemetry) emitTelemetry(r.telemetry);
+  if (r?.mm !== undefined && Number.isFinite(r.mm)) emitMeasurement(r.mm, r.source ?? 'laser');
+}
+
+export const isNativeApp = () => Capacitor.isNativePlatform();
+export const bluetoothSupported = () => isNativeApp() || (typeof navigator !== 'undefined' && 'bluetooth' in navigator);
+
+/* ------------------------------------------------------------------ nativní aplikace (CoreBluetooth) */
+
+class NativeBleLaser implements LaserDevice {
+  name = 'Bluetooth přístroj';
+  private deviceId: string | null = null;
+  constructor(private onlyTechta: boolean) {}
+
+  async connect() {
+    setStatus('connecting');
+    try {
+      await BleClient.initialize({ androidNeverForLocation: true });
+      const dev = await BleClient.requestDevice(this.onlyTechta ? { services: [TLP_SERVICE] } : { optionalServices: PROFILES.map((p) => p.service) });
+      this.deviceId = dev.deviceId;
+      this.name = dev.name ?? this.name;
+      await BleClient.connect(dev.deviceId, () => setStatus('disconnected'));
+      for (const prof of PROFILES) {
+        try {
+          await BleClient.startNotifications(dev.deviceId, prof.service, prof.characteristic, (dv) => deliver(prof, dv));
+          if (prof.enable) await BleClient.write(dev.deviceId, prof.service, prof.enable.characteristic, numbersToDataView(prof.enable.bytes));
+          setStatus('connected', `${this.name} · ${prof.label}`);
+          return;
+        } catch {
+          /* zkusíme další profil */
+        }
+      }
+      throw new Error('Zařízení nemá známou měřicí službu.');
+    } catch (e) {
+      const msg = (e as Error).message ?? String(e);
+      setStatus('error', /cancel/i.test(msg) ? 'Výběr přístroje zrušen.' : /unauthori|denied|disabled|off/i.test(msg) ? 'Bluetooth je vypnutý nebo aplikace nemá povolení (Nastavení → Techta Plan → Bluetooth).' : msg);
+      throw e;
+    }
+  }
+  disconnect() {
+    if (this.deviceId) BleClient.disconnect(this.deviceId).catch(() => undefined);
+    setStatus('disconnected');
+  }
+}
+
+/* ------------------------------------------------------------------ prohlížeč (Web Bluetooth) */
 
 /* Minimální typy Web Bluetooth (nejsou součástí lib.dom) */
 interface BtChar {
@@ -153,12 +210,12 @@ interface BtServer {
 }
 
 class WebBluetoothLaser implements LaserDevice {
-  name = 'Bluetooth dálkoměr';
+  name = 'Bluetooth přístroj';
   private device: BtDevice | null = null;
 
   async connect() {
     if (!bluetoothSupported()) {
-      setStatus('unsupported', 'Prohlížeč nepodporuje Web Bluetooth (Safari na iPadu). Použij Bluefy nebo režim klávesnice.');
+      setStatus('unsupported', 'Prohlížeč nepodporuje Web Bluetooth. Použij aplikaci Techta Plan pro iPad nebo režim klávesnice.');
       throw new Error('unsupported');
     }
     setStatus('connecting');
@@ -178,10 +235,7 @@ class WebBluetoothLaser implements LaserDevice {
           await ch.startNotifications();
           ch.addEventListener('characteristicvaluechanged', (e) => {
             const dv = (e.target as unknown as BtChar).value;
-            if (!dv) return;
-            const r = prof.parse(dv);
-            if (r?.telemetry) emitTelemetry(r.telemetry);
-            if (r?.mm !== undefined && Number.isFinite(r.mm)) emitMeasurement(r.mm);
+            if (dv) deliver(prof, dv);
           });
           if (prof.enable) {
             const en = await svc.getCharacteristic(prof.enable.characteristic);
@@ -205,13 +259,16 @@ class WebBluetoothLaser implements LaserDevice {
   }
 }
 
-/** Simulace přístroje Techta Laser TL 50 – posílá skutečně zakódované pakety TLP, takže
+/* ------------------------------------------------------------------ simulace */
+
+/** Simulace přístroje Techta TM 3 – posílá skutečně zakódované pakety TLP, takže
  * aplikace i bez hardwaru prochází stejnou cestou jako se skutečným přístrojem. */
 class SimulatedLaser implements LaserDevice {
-  name = 'Techta Laser TL 50 (simulace)';
+  name = 'Techta TM 3 (simulace)';
   seq = 0;
   battery = 87;
   pitch = 0;
+  angle = 90;
   async connect() {
     setStatus('connected', this.name);
     this.send({});
@@ -219,19 +276,29 @@ class SimulatedLaser implements LaserDevice {
   disconnect() {
     setStatus('disconnected');
   }
-  send(p: { distanceMm?: number; pitchDeg?: number }) {
+  send(p: { distanceMm?: number; source?: DistanceSource; pitchDeg?: number; angleDeg?: number }) {
     this.seq = (this.seq + 1) & 0xffff;
     if (p.pitchDeg !== undefined) this.pitch = p.pitchDeg;
-    const pkt = encodeMeasurement({ seq: this.seq, distanceMm: p.distanceMm, pitchDeg: this.pitch + (Math.random() - 0.5) * 0.1, rollDeg: (Math.random() - 0.5) * 0.4, battery: this.battery });
+    if (p.angleDeg !== undefined) this.angle = p.angleDeg;
+    const pkt = encodeMeasurement({
+      seq: this.seq,
+      distanceMm: p.distanceMm,
+      source: p.source,
+      pitchDeg: this.pitch + (Math.random() - 0.5) * 0.1,
+      rollDeg: (Math.random() - 0.5) * 0.4,
+      angleDeg: this.angle,
+      battery: this.battery,
+    });
     const r = handleTlp(new DataView(pkt.buffer));
     if (r?.telemetry) emitTelemetry(r.telemetry);
-    if (r?.mm !== undefined) emitMeasurement(r.mm);
+    if (r?.mm !== undefined) emitMeasurement(r.mm, r.source);
   }
 }
 
-export async function connectLaser(kind: 'bluetooth' | 'simulated') {
+/** techta = jen přístroje Techta, other = libovolný BLE dálkoměr (Bosch, Leica), simulated = bez hardwaru */
+export async function connectLaser(kind: 'techta' | 'other' | 'simulated') {
   current?.disconnect();
-  current = kind === 'bluetooth' ? new WebBluetoothLaser() : new SimulatedLaser();
+  current = kind === 'simulated' ? new SimulatedLaser() : isNativeApp() ? new NativeBleLaser(kind === 'techta') : new WebBluetoothLaser();
   await current.connect();
 }
 export const disconnectLaser = () => {
@@ -241,13 +308,17 @@ export const disconnectLaser = () => {
 export const laserStatus = () => status;
 export const isSimulated = () => current instanceof SimulatedLaser;
 
-/** Simulace měření: reálná hodnota ± šum ~2 mm (jako skutečný dálkoměr). */
-export const simulateMeasurement = (approxMm: number) => {
-  const v = approxMm + (Math.random() - 0.5) * 4;
-  if (current instanceof SimulatedLaser) current.send({ distanceMm: v });
-  else emitMeasurement(v);
+/** Simulace měření délky: reálná hodnota ± šum (laser ~2 mm, metr ~1 mm). */
+export const simulateMeasurement = (approxMm: number, source: DistanceSource = 'laser') => {
+  const v = approxMm + (Math.random() - 0.5) * (source === 'tape' ? 2 : 4);
+  if (current instanceof SimulatedLaser) current.send({ distanceMm: v, source });
+  else emitMeasurement(v, source);
 };
-/** Simulace sklonoměru TL 50 – náklon přístroje položeného na prvek. */
+/** Simulace sklonoměru – náklon přístroje položeného na prvek. */
 export const simulateTilt = (deg: number) => {
   if (current instanceof SimulatedLaser) current.send({ pitchDeg: deg });
+};
+/** Simulace úhloměru – rameno přiložené do rohu. */
+export const simulateAngle = (deg: number) => {
+  if (current instanceof SimulatedLaser) current.send({ angleDeg: deg });
 };

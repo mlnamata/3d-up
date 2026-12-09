@@ -1,0 +1,22 @@
+{
+  "appId": "cz.techta.plan",
+  "appName": "Techta Plan",
+  "webDir": "dist",
+  "backgroundColor": "#0A0A0A",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0A0A0A",
+    "scrollEnabled": false,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Hledám přístroje…",
+        "cancel": "Zrušit",
+        "availableDevices": "Dostupné přístroje",
+        "noDeviceFound": "Žádný přístroj nenalezen"
+      }
+    }
+  }
+}
