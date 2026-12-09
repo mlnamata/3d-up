@@ -22,7 +22,26 @@ export const SHEETS: SheetMaterial[] = [
   { id: 'hdf3', name: 'HDF 3 mm (záda)', thickness: 3, density: 850, sheetL: 2800, sheetW: 2070, priceKey: 'hdf3', hasGrain: false },
 ];
 
-export const sheetById = (id: string) => SHEETS.find((s) => s.id === id) ?? SHEETS[0];
+/**
+ * Materiál s vlastní tloušťkou se zapisuje jako „základ@tloušťka“ (např. ltd18@22 = LTD 22 mm).
+ * Výpočty (dílce, desky, hmotnost) pak běží s touto tloušťkou; cena za m² se bere ze základu.
+ */
+export const baseMaterialId = (id: string) => id.split('@')[0];
+export const withThickness = (id: string, t: number) => {
+  const base = SHEETS.find((s) => s.id === baseMaterialId(id)) ?? SHEETS[0];
+  const r = Math.round(t * 10) / 10;
+  return r === base.thickness ? base.id : `${base.id}@${r}`;
+};
+export const sheetById = (id: string): SheetMaterial => {
+  const [baseId, tRaw] = id.split('@');
+  const base = SHEETS.find((s) => s.id === baseId) ?? SHEETS[0];
+  const t = Number(tRaw);
+  if (!tRaw || !(t > 0)) return base;
+  const tTxt = String(t).replace('.', ',');
+  return { ...base, id, thickness: t, name: /\d+ mm/.test(base.name) ? base.name.replace(/\d+ mm/, `${tTxt} mm`) : `${base.name} ${tTxt} mm` };
+};
+/** Běžné tloušťky desek pro rychlou volbu. */
+export const COMMON_THICKNESS = [16, 18, 19, 22, 25, 28, 36];
 
 export interface MasonryBlock {
   id: string;

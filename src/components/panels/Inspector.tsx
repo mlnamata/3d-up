@@ -7,11 +7,14 @@ import { Field, NumField, Section, Segmented, Select, Switch, Empty } from '../u
 import { resizeFronts } from '../../canvas/constraints';
 import { columnBounds, dist, inclination, rowBounds } from '../../lib/geometry';
 import { mm, num, deg } from '../../lib/format';
-import { SHEETS, BLOCKS } from '../../data/materials';
+import { SHEETS, BLOCKS, COMMON_THICKNESS, baseMaterialId, sheetById, withThickness } from '../../data/materials';
 import { defaultBeam, defaultCabinet, defaultWall, emptyNiche } from '../../data/defaults';
 import { analyzeNiche } from '../../engines/niche';
 import { JOINT_NAMES } from '../../engines/carpenter';
 import { uid } from '../../lib/id';
+import { PresetBar } from './PresetBar';
+import { toast } from '../../store/uiStore';
+import { pickBeam, pickCabinet } from '../../store/presetStore';
 
 const FRONTS: { value: FrontType; label: string }[] = [
   { value: 'none', label: 'Bez čela (otevřené)' },
@@ -238,6 +241,24 @@ function CabinetPanel({ r, commit }: { r: RectEntity; commit: (fn: (e: Entity) =
     <Section title="Skříň">
       <div className="space-y-3">
         <Segmented label="Pohled" value={c.view} options={[{ value: 'front', label: 'Pohled zepředu' }, { value: 'plan', label: 'Půdorys' }]} onChange={(v) => set({ view: v })} />
+        <PresetBar
+          kind="cabinet"
+          current={pickCabinet(c)}
+          suggestName={`${sheetById(c.materialId).name}, hl. ${c.depth}`}
+          onApply={(v) => set(v)}
+          applyAll={{
+            label: 'Použít na všechny skříně',
+            count: useCanvas.getState().drawing.entities.filter((e) => e.type === 'rect' && e.kind === 'cabinet' && e.cabinet && e.id !== r.id).length,
+            run: () => {
+              const v = pickCabinet(c);
+              useCanvas.getState().commit((d) => ({
+                ...d,
+                entities: d.entities.map((e) => (e.type === 'rect' && e.kind === 'cabinet' && e.cabinet ? { ...e, cabinet: { ...e.cabinet, ...v } } : e)),
+              }));
+              toast('Nastavení desky použito na všechny skříně v zakázce.', 'ok');
+            },
+          }}
+        />
         <div className="grid grid-cols-2 gap-2">
           {plan ? <NumField label="Výška korpusu" value={c.height} onChange={(v) => set({ height: v })} min={100} /> : <NumField label="Hloubka" value={c.depth} onChange={(v) => set({ depth: v })} min={100} />}
           <NumField label="Sokl" value={c.plinth} onChange={(v) => set({ plinth: v })} min={0} />
@@ -245,7 +266,17 @@ function CabinetPanel({ r, commit }: { r: RectEntity; commit: (fn: (e: Entity) =
         {plan && (
           <Segmented size="sm" label="Strana čela" value={c.frontSide} options={[{ value: 'bottom', label: 'Dole' }, { value: 'top', label: 'Nahoře' }, { value: 'left', label: 'Vlevo' }, { value: 'right', label: 'Vpravo' }]} onChange={(v) => set({ frontSide: v, fronts: resizeFronts(c.fronts, ((v === 'left' || v === 'right') ? rowBounds(r) : columnBounds(r)).length - 1) })} />
         )}
-        <Select label="Materiál korpusu" value={c.materialId} options={SHEETS.filter((m) => m.thickness > 10).map((m) => ({ value: m.id, label: m.name }))} onChange={(v) => set({ materialId: v })} />
+        <Select label="Materiál korpusu" value={baseMaterialId(c.materialId)} options={SHEETS.filter((m) => m.thickness > 10).map((m) => ({ value: m.id, label: m.name.replace(/ \d+ mm/, '') }))} onChange={(v) => set({ materialId: withThickness(v, sheetById(c.materialId).thickness) })} />
+        <div>
+          <NumField label="Tloušťka desky" value={sheetById(c.materialId).thickness} min={6} step={0.5} onChange={(v) => set({ materialId: withThickness(c.materialId, Math.min(60, v)) })} hint="Výkres i světlosti sekcí se hned přepočítají." />
+          <div className="flex flex-wrap gap-1 mt-1.5">
+            {COMMON_THICKNESS.map((t) => (
+              <button key={t} className="chip" aria-pressed={sheetById(c.materialId).thickness === t} onClick={() => set({ materialId: withThickness(c.materialId, t) })}>
+                {t} mm
+              </button>
+            ))}
+          </div>
+        </div>
         <Segmented label="Směr let na čelech" value={c.grain} options={[{ value: 'vertical', label: 'Svisle ↕' }, { value: 'horizontal', label: 'Vodorovně ↔' }]} onChange={(v) => set({ grain: v })} />
         <div className="grid grid-cols-2 gap-2">
           <Select label="Hrana pohledová" value={String(c.edgeVisible)} options={['0.5', '1', '2'].map((v) => ({ value: v, label: `ABS ${v.replace('.', ',')} mm` }))} onChange={(v) => set({ edgeVisible: Number(v) as CabinetProps['edgeVisible'] })} />
@@ -280,6 +311,23 @@ function BeamPanel({ l, commit }: { l: LineEntity; commit: (fn: (e: Entity) => E
   return (
     <Section title="Tesařský prvek">
       <div className="space-y-3">
+        <PresetBar
+          kind="beam"
+          current={pickBeam(b)}
+          suggestName={`${b.role.charAt(0).toUpperCase() + b.role.slice(1)} ${b.b}×${b.h}`}
+          onApply={(v) => set(v)}
+          applyAll={{
+            label: `Průřez na všechny: ${b.role}`,
+            count: useCanvas.getState().drawing.entities.filter((e) => e.type === 'line' && e.kind === 'beam' && e.beam?.role === b.role && e.id !== l.id).length,
+            run: () => {
+              useCanvas.getState().commit((d) => ({
+                ...d,
+                entities: d.entities.map((e) => (e.type === 'line' && e.kind === 'beam' && e.beam?.role === b.role ? { ...e, beam: { ...e.beam, b: b.b, h: b.h } } : e)),
+              }));
+              toast(`Průřez ${b.b}×${b.h} použit na všechny prvky „${b.role}“.`, 'ok');
+            },
+          }}
+        />
         <Select<BeamRole> label="Role" value={b.role} options={ROLES.map((r) => ({ value: r, label: r.charAt(0).toUpperCase() + r.slice(1) }))} onChange={(v) => set({ role: v })} />
         <div className="grid grid-cols-3 gap-2">
           <NumField label="Šířka b" value={b.b} onChange={(v) => set({ b: v })} min={10} />

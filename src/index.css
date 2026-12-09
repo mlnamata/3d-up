@@ -101,6 +101,9 @@ select {
     @apply inline-flex items-center justify-center rounded-lg min-w-touch min-h-touch text-ink
       border border-transparent hover:bg-raised active:scale-95 transition-[transform,background-color] duration-100 disabled:opacity-35;
   }
+  .chip[aria-pressed='true'] {
+    @apply bg-ink text-bg border-ink;
+  }
   .icon-btn[aria-pressed='true'] {
     @apply bg-ink text-bg;
   }

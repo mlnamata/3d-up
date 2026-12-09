@@ -5,6 +5,7 @@ import { num } from '../../lib/format';
 import { detectCollisions, swingShapes } from '../../engines/collisions';
 import { moduleGrid } from '../../engines/builder';
 import { isDimensioned } from '../../engines/checklist';
+import { sheetById } from '../../data/materials';
 
 export interface RenderOptions {
   showDims: boolean;
@@ -139,6 +140,43 @@ function RectShape({ r, T, s, opts, collidingCols, hl }: { r: RectEntity; T: (p:
       }
     } else els.push(<line key={`sy${i}`} x1={p.x} y1={p.y + sy * s} x2={p.x + w} y2={p.y + sy * s} stroke={color} strokeWidth={1} />);
   });
+
+  // korpus v reálné tloušťce desky: boky, strop, dno, příčky a police + světlosti sekcí
+  if (r.kind === 'cabinet' && r.cabinet?.view === 'front') {
+    const t = sheetById(r.cabinet.materialId).thickness;
+    const tp = t * s;
+    const bodyH = (r.h - r.cabinet.plinth) * s;
+    if (tp >= 1.2 && bodyH > 2 * tp) {
+      const board = (key: string, x: number, y: number, bw: number, bh: number) =>
+        els.push(<rect key={key} x={x} y={y} width={Math.max(0, bw)} height={Math.max(0, bh)} fill={color} fillOpacity={0.22} stroke="none" />);
+      board('side-l', p.x, p.y, tp, bodyH);
+      board('side-r', p.x + w - tp, p.y, tp, bodyH);
+      board('top', p.x + tp, p.y, w - 2 * tp, tp);
+      board('bottom', p.x + tp, p.y + bodyH - tp, w - 2 * tp, tp);
+      r.splitsX.forEach((sx, i) => board(`div${i}`, p.x + sx * s - tp / 2, p.y + tp, tp, bodyH - 2 * tp));
+      r.splitsY.forEach((sy, i) => {
+        for (let c = 0; c < cols.length - 1; c++) {
+          if ((r.cabinet!.fronts[c] ?? '').startsWith('drawers-')) continue;
+          const x0 = c === 0 ? tp : cols[c] * s + tp / 2;
+          const x1 = c === cols.length - 2 ? w - tp : cols[c + 1] * s - tp / 2;
+          board(`sh${i}-${c}`, p.x + x0, p.y + sy * s - tp / 2, x1 - x0, tp);
+        }
+      });
+    }
+    // světlost každé sekce – co se do ní vejde (mění se s tloušťkou desky)
+    if (opts.showDims) {
+      for (let c = 0; c < cols.length - 1; c++) {
+        const inner = cols[c + 1] - cols[c] - (c === 0 ? t : t / 2) - (c === cols.length - 2 ? t : t / 2);
+        const cw = (cols[c + 1] - cols[c]) * s;
+        if (cw < 58 || inner <= 0) continue;
+        els.push(
+          <text key={`clear${c}`} x={p.x + (cols[c] + cols[c + 1]) / 2 * s} y={p.y + tp + 15} textAnchor="middle" fontSize={11} fontWeight={600} fill={MUTE} className="tnum">
+            ↔ {Math.round(inner * 10) / 10}
+          </text>,
+        );
+      }
+    }
+  }
 
   // symboly čel – pohled zepředu
   if (r.kind === 'cabinet' && r.cabinet?.view === 'front') {

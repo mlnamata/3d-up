@@ -21,7 +21,8 @@ export function hitTest(p: Vec, d: Drawing, tol: number, opts: { pins?: boolean;
     if (best) return best;
   }
   let best: Hit | null = null;
-  const ents = d.entities.filter((e) => selectable(d, e));
+  // při shodě (stejná vzdálenost / plocha) vyhraje prvek před nikou – skříň vyplňující niku jde vybrat klepnutím
+  const ents = d.entities.filter((e) => selectable(d, e)).sort((a, b) => Number(a.type === 'rect' && a.kind === 'niche') - Number(b.type === 'rect' && b.kind === 'niche'));
   for (const e of ents) {
     if (e.type === 'line') {
       const c = closestOnSegment(p, e.a, e.b);

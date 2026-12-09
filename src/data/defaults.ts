@@ -1,5 +1,6 @@
 import type { CabinetProps, Drawing, PriceItem, Project, ProfessionSettings, WallProps, BeamProps, NicheMeasure } from '../types';
 import { uid } from '../lib/id';
+import { defaultPresetValues } from '../store/presetStore';
 
 /** Výchozí ceník – nákupní ceny bez DPH (orientační, editovatelné v aplikaci). */
 export const DEFAULT_PRICES: PriceItem[] = [
@@ -86,6 +87,8 @@ export const defaultCabinet = (patch: Partial<CabinetProps> = {}): CabinetProps 
   fronts: [],
   frontSide: 'bottom',
   fitToNiche: true,
+  // výchozí předvolba uživatele (deska, tloušťka, hrany…) – parametry šablony mají přednost
+  ...defaultPresetValues('cabinet'),
   ...patch,
 });
 
@@ -108,6 +111,7 @@ export const defaultBeam = (patch: Partial<BeamProps> = {}): BeamProps => ({
   qty: 1,
   jointA: 'none',
   jointB: 'none',
+  ...defaultPresetValues('beam'),
   ...patch,
 });
 
