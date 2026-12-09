@@ -5,11 +5,14 @@ import { HomeScreen, ProjectScreen, Toasts } from './components/shell/Shell';
 import { ProductionView } from './components/production/ProductionView';
 import { ClientView } from './components/client/ClientView';
 import { requestPersistence } from './storage/db';
+import { DevicesScreen } from './components/devices/DevicesScreen';
+import { useDeviceRegistry } from './components/devices/useDeviceRegistry';
 
 export default function App() {
   const current = useProjects((s) => s.current);
   const refresh = useProjects((s) => s.refresh);
   const theme = useUi((s) => s.theme);
+  useDeviceRegistry();
 
   useEffect(() => {
     void refresh();
@@ -31,6 +34,7 @@ export default function App() {
       ) : (
         <HomeScreen />
       )}
+      <DevicesScreen />
       <Toasts />
     </>
   );

@@ -20,6 +20,7 @@ import { LayersPanel, LaserPanel, ChecklistPanel, useLaserAutoApply } from '../p
 import { storageEstimate } from '../../storage/db';
 import { ProductMark, Wordmark } from '../brand/Wordmark';
 import { toast } from '../../store/uiStore';
+import { LOW_BATTERY, checkDue, updateAvailable, useDevices } from '../../store/deviceStore';
 
 const PHASES: { id: Phase; name: string; hint: string; icon: React.ReactNode }[] = [
   { id: 1, name: 'Náčrt', hint: 'příprava', icon: <PenLine size={18} /> },
@@ -163,6 +164,20 @@ export function ProjectScreen({ project, children }: { project: Project; childre
 
 /* ------------------------------------------------------------------ seznam zakázek */
 
+function DevicesButton() {
+  const setOpen = useDevices((s) => s.setOpen);
+  const count = useDevices((s) => s.devices.length);
+  const connected = useDevices((s) => s.connectedId !== null);
+  const attention = useDevices((s) => s.devices.some((d) => checkDue(d) || updateAvailable(d) || (d.battery !== undefined && d.battery <= LOW_BATTERY)));
+  return (
+    <button className="btn btn-sm glass hover:bg-white/10 relative" onClick={() => setOpen('')}>
+      <Ruler size={16} /> Zařízení{count ? ` (${count})` : ''}
+      {connected && <span className="w-2 h-2 rounded-full bg-[#3BD16F]" aria-label="přístroj připojen" />}
+      {attention && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-[#FF3B3E]" aria-label="vyžaduje pozornost" />}
+    </button>
+  );
+}
+
 export function HomeScreen() {
   const list = useProjects((s) => s.list);
   const open = useProjects((s) => s.open);
@@ -201,6 +216,7 @@ export function HomeScreen() {
       <header className="brand-bar flex items-center gap-3 px-4 py-2" style={{ paddingTop: 'max(8px, env(safe-area-inset-top))' }}>
         <ProductMark size={20} />
         <span className="flex-1" />
+        <DevicesButton />
         <span className="chip glass">
           {online ? <Cloud size={14} /> : <CloudOff size={14} />} {online ? 'Online' : 'Offline – ukládá se do zařízení'}
         </span>

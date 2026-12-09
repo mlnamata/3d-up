@@ -14,8 +14,8 @@
  */
 
 import { Capacitor } from '@capacitor/core';
-import { BleClient, numbersToDataView } from '@capacitor-community/bluetooth-le';
-import { TLP_MEASUREMENT, TLP_SERVICE, decodeMeasurement, encodeMeasurement, type DistanceSource } from './techtaProtocol';
+import { BleClient, numberToUUID, numbersToDataView } from '@capacitor-community/bluetooth-le';
+import { DIS_FIRMWARE, DIS_SERIAL, DIS_SERVICE, TLP_CONTROL, TLP_MEASUREMENT, TLP_SERVICE, decodeMeasurement, encodeMeasurement, type DistanceSource } from './techtaProtocol';
 
 export type { DistanceSource } from './techtaProtocol';
 /** Odkud je délka: laser / metr přístroje, nebo kamera iPadu. */
@@ -26,7 +26,39 @@ export interface LaserDevice {
   readonly name: string;
   connect(): Promise<void>;
   disconnect(): void;
+  /** zápis do charakteristiky Control (jen přístroje Techta) */
+  send?(bytes: Uint8Array): Promise<void>;
 }
+
+/* ------------------------------------------------------------------ připojený přístroj (pro správu zařízení) */
+
+export type DeviceModel = 'techta-tm3' | 'bosch-glm' | 'leica-disto' | 'other';
+export interface ConnectedDevice {
+  /** stabilní identifikátor: sériové číslo, jinak Bluetooth ID */
+  id: string;
+  name: string;
+  model: DeviceModel;
+  firmware?: string;
+  serial?: string;
+  simulated: boolean;
+  /** přijímá příkazy (nastavení, pípnutí) – jen protokol TLP */
+  controllable: boolean;
+}
+let device: ConnectedDevice | null = null;
+const deviceListeners = new Set<(d: ConnectedDevice | null) => void>();
+export const onDevice = (fn: (d: ConnectedDevice | null) => void) => {
+  deviceListeners.add(fn);
+  fn(device);
+  return () => {
+    deviceListeners.delete(fn);
+  };
+};
+export const connectedDevice = () => device;
+const announce = (d: ConnectedDevice | null) => {
+  device = d;
+  deviceListeners.forEach((f) => f(d));
+};
+const decodeText = (dv: DataView) => new TextDecoder().decode(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)).replace(/\0+$/, '').trim();
 
 type Listener = (mm: number, source: MeasureSource) => void;
 type StatusListener = (s: LaserStatus, info?: string) => void;
@@ -52,6 +84,7 @@ export const onTelemetry = (fn: TelemetryListener) => {
     telemetryListeners.delete(fn);
   };
 };
+export const currentTelemetry = () => telemetry;
 const emitTelemetry = (t: DeviceTelemetry) => {
   const defined = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined));
   telemetry = { ...telemetry, ...defined };
@@ -81,14 +114,65 @@ const setStatus = (s: LaserStatus, info?: string) => {
   if (s !== 'connected') {
     telemetry = {};
     telemetryListeners.forEach((f) => f(telemetry));
+    if (device) announce(null);
   }
   statusListeners.forEach((f) => f(s, info));
 };
-/** Rozešle naměřenou délku (mm) všem posluchačům – volají ji ovladače i simulace. */
-export const emitMeasurement = (mm: number, source: MeasureSource = 'laser') => {
-  const v = Math.round(mm);
-  if (v > 0 && v < 300000) listeners.forEach((f) => f(v, source));
+/** Korekce délky (mm) podle kontroly přesnosti připojeného přístroje – nastavuje ji správa zařízení. */
+let correction: Partial<Record<MeasureSource, number>> = {};
+export const setMeasurementCorrection = (c: Partial<Record<MeasureSource, number>>) => {
+  correction = c;
 };
+
+export interface Measured {
+  mm: number;
+  source: MeasureSource;
+  /** hodnota před korekcí */
+  raw: number;
+}
+type Interceptor = (m: Measured) => void;
+const interceptors: Interceptor[] = [];
+/**
+ * Dokud je aktivní, naměřené délky nejdou do výkresu, ale sem
+ * (měřicí nástroje, kontrola přesnosti). Vrací funkci pro ukončení.
+ */
+export const interceptMeasurements = (fn: Interceptor) => {
+  interceptors.push(fn);
+  return () => {
+    const i = interceptors.lastIndexOf(fn);
+    if (i >= 0) interceptors.splice(i, 1);
+  };
+};
+
+/** Rozešle naměřenou délku (mm) – volají ji ovladače i simulace. */
+export const emitMeasurement = (mm: number, source: MeasureSource = 'laser') => {
+  const raw = Math.round(mm * 10) / 10;
+  if (!(raw > 0 && raw < 300000)) return;
+  const v = Math.round((raw + (correction[source] ?? 0)) * 10) / 10;
+  const top = interceptors[interceptors.length - 1];
+  if (top) {
+    top({ mm: v, source, raw });
+    return;
+  }
+  const r = Math.round(v);
+  listeners.forEach((f) => f(r, source));
+};
+
+/** Další naměřená délka se nezapíše do výkresu, ale vrátí se sem (kontrola přesnosti). */
+export function captureNextMeasurement(): { result: Promise<Measured>; cancel: () => void } {
+  let cancel = () => {};
+  const result = new Promise<Measured>((resolve, reject) => {
+    const stop = interceptMeasurements((m) => {
+      stop();
+      resolve(m);
+    });
+    cancel = () => {
+      stop();
+      reject(new Error('cancelled'));
+    };
+  });
+  return { result, cancel };
+}
 
 /* ------------------------------------------------------------------ profily zařízení */
 
@@ -100,6 +184,7 @@ interface Reading {
 
 interface Profile {
   id: string;
+  model: DeviceModel;
   label: string;
   service: string;
   characteristic: string;
@@ -124,6 +209,7 @@ function handleTlp(dv: DataView): Reading | null {
 const PROFILES: Profile[] = [
   {
     id: 'techta-tm3',
+    model: 'techta-tm3',
     label: 'Techta TM 3',
     service: TLP_SERVICE,
     characteristic: TLP_MEASUREMENT,
@@ -131,6 +217,7 @@ const PROFILES: Profile[] = [
   },
   {
     id: 'bosch-glm',
+    model: 'bosch-glm',
     label: 'Bosch GLM (50C, 100C…)',
     service: '02a6c0d0-0451-4000-b000-fb3210111989',
     characteristic: '02a6c0d1-0451-4000-b000-fb3210111989',
@@ -139,6 +226,7 @@ const PROFILES: Profile[] = [
   },
   {
     id: 'leica-disto',
+    model: 'leica-disto',
     label: 'Leica DISTO (D2, D110, X3…)',
     service: '3ab10100-f831-4395-b29d-570977d5bf94',
     characteristic: '3ab10101-f831-4395-b29d-570977d5bf94',
@@ -160,6 +248,7 @@ export const bluetoothSupported = () => isNativeApp() || (typeof navigator !== '
 class NativeBleLaser implements LaserDevice {
   name = 'Bluetooth přístroj';
   private deviceId: string | null = null;
+  private tlp = false;
   constructor(private onlyTechta: boolean) {}
 
   async connect() {
@@ -174,7 +263,12 @@ class NativeBleLaser implements LaserDevice {
         try {
           await BleClient.startNotifications(dev.deviceId, prof.service, prof.characteristic, (dv) => deliver(prof, dv));
           if (prof.enable) await BleClient.write(dev.deviceId, prof.service, prof.enable.characteristic, numbersToDataView(prof.enable.bytes));
+          const read = (c: number) => BleClient.read(dev.deviceId, numberToUUID(DIS_SERVICE), numberToUUID(c)).then(decodeText).catch(() => undefined);
+          const serial = await read(DIS_SERIAL);
+          const firmware = await read(DIS_FIRMWARE);
+          this.tlp = prof.model === 'techta-tm3';
           setStatus('connected', `${this.name} · ${prof.label}`);
+          announce({ id: serial || dev.deviceId, name: this.name, model: prof.model, firmware, serial, simulated: false, controllable: this.tlp });
           return;
         } catch {
           /* zkusíme další profil */
@@ -191,6 +285,10 @@ class NativeBleLaser implements LaserDevice {
     if (this.deviceId) BleClient.disconnect(this.deviceId).catch(() => undefined);
     setStatus('disconnected');
   }
+  async send(bytes: Uint8Array) {
+    if (!this.deviceId || !this.tlp) throw new Error('Přístroj nepřijímá příkazy.');
+    await BleClient.write(this.deviceId, TLP_SERVICE, TLP_CONTROL, new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  }
 }
 
 /* ------------------------------------------------------------------ prohlížeč (Web Bluetooth) */
@@ -198,22 +296,25 @@ class NativeBleLaser implements LaserDevice {
 /* Minimální typy Web Bluetooth (nejsou součástí lib.dom) */
 interface BtChar {
   startNotifications(): Promise<BtChar>;
+  readValue(): Promise<DataView>;
   addEventListener(t: 'characteristicvaluechanged', f: (e: Event) => void): void;
   writeValue(v: BufferSource): Promise<void>;
   value?: DataView;
 }
 interface BtDevice {
+  id?: string;
   name?: string;
   gatt?: { connect(): Promise<BtServer>; disconnect(): void; connected: boolean };
   addEventListener(t: 'gattserverdisconnected', f: () => void): void;
 }
 interface BtServer {
-  getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<BtChar> }>;
+  getPrimaryService(uuid: string | number): Promise<{ getCharacteristic(uuid: string | number): Promise<BtChar> }>;
 }
 
 class WebBluetoothLaser implements LaserDevice {
   name = 'Bluetooth přístroj';
   private device: BtDevice | null = null;
+  private control: BtChar | null = null;
 
   async connect() {
     if (!bluetoothSupported()) {
@@ -225,7 +326,7 @@ class WebBluetoothLaser implements LaserDevice {
       const bt = (navigator as unknown as { bluetooth: { requestDevice(o: unknown): Promise<BtDevice> } }).bluetooth;
       this.device = await bt.requestDevice({
         filters: [{ services: [TLP_SERVICE] }, { namePrefix: 'Techta' }, { namePrefix: 'GLM' }, { namePrefix: 'DISTO' }, { namePrefix: 'Bosch' }, { namePrefix: 'PLR' }],
-        optionalServices: [...PROFILES.map((p) => p.service), 'battery_service'],
+        optionalServices: [...PROFILES.map((p) => p.service), 'battery_service', 'device_information'],
       });
       this.name = this.device.name ?? this.name;
       const server = await this.device.gatt!.connect();
@@ -243,7 +344,13 @@ class WebBluetoothLaser implements LaserDevice {
             const en = await svc.getCharacteristic(prof.enable.characteristic);
             await en.writeValue(new Uint8Array(prof.enable.bytes));
           }
+          if (prof.model === 'techta-tm3') this.control = await svc.getCharacteristic(TLP_CONTROL).catch(() => null);
+          const dis = await server.getPrimaryService(DIS_SERVICE).catch(() => null);
+          const read = (c: number) => (dis ? dis.getCharacteristic(c).then((ch) => ch.readValue()).then(decodeText).catch(() => undefined) : Promise.resolve(undefined));
+          const serial = await read(DIS_SERIAL);
+          const firmware = await read(DIS_FIRMWARE);
           setStatus('connected', `${this.name} · ${prof.label}`);
+          announce({ id: serial || this.device.id || this.name, name: this.name, model: prof.model, firmware, serial, simulated: false, controllable: !!this.control });
           return;
         } catch {
           /* zkusíme další profil */
@@ -259,26 +366,60 @@ class WebBluetoothLaser implements LaserDevice {
     this.device?.gatt?.disconnect();
     setStatus('disconnected');
   }
+  async send(bytes: Uint8Array) {
+    if (!this.control) throw new Error('Přístroj nepřijímá příkazy.');
+    await this.control.writeValue(new Uint8Array(bytes));
+  }
 }
 
 /* ------------------------------------------------------------------ simulace */
 
 /** Simulace přístroje Techta TM 3 – posílá skutečně zakódované pakety TLP, takže
  * aplikace i bez hardwaru prochází stejnou cestou jako se skutečným přístrojem. */
+export const SIM_SERIAL = 'TM3-2026-00187';
+let simFirmware = '0.9.2';
+let simName = 'Techta TM 3 (simulace)';
+let simTarget: number | null = null;
+/** simulace má malou systematickou chybu, aby kontrola přesnosti a korekce měly co ukázat */
+const simBias = 1.6;
+/** Na co simulace „míří“ při měření z iPadu (kontrola přesnosti, vytyčování). null = náhodně. */
+export const setSimulatedTarget = (mm: number | null) => {
+  simTarget = mm;
+};
+
 class SimulatedLaser implements LaserDevice {
-  name = 'Techta TM 3 (simulace)';
+  name = simName;
   seq = 0;
   battery = 87;
   pitch = 0;
   angle = 90;
   async connect() {
     setStatus('connected', this.name);
-    this.send({});
+    this.packet({});
+    this.announce();
+  }
+  announce() {
+    announce({ id: SIM_SERIAL, name: simName, model: 'techta-tm3', firmware: simFirmware, serial: SIM_SERIAL, simulated: true, controllable: true });
   }
   disconnect() {
     setStatus('disconnected');
   }
-  send(p: { distanceMm?: number; source?: DistanceSource; pitchDeg?: number; angleDeg?: number }) {
+  async send(bytes: Uint8Array) {
+    // simulace přijme všechny příkazy; přejmenování se projeví v Bluetooth jménu
+    if (bytes[0] === 0x01) {
+      // měření spuštěné z iPadu
+      const target = simTarget ?? 800 + Math.random() * 3600;
+      setTimeout(() => this.packet({ distanceMm: target + (Math.random() - 0.5) * 3 + simBias, source: 'laser' }), 250);
+    }
+    if (bytes[0] === 0x0d) {
+      simName = new TextDecoder().decode(bytes.slice(1)) || simName;
+      this.name = simName;
+      setStatus('connected', simName);
+      this.announce();
+    }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  packet(p: { distanceMm?: number; source?: DistanceSource; pitchDeg?: number; angleDeg?: number }) {
     this.seq = (this.seq + 1) & 0xffff;
     if (p.pitchDeg !== undefined) this.pitch = p.pitchDeg;
     if (p.angleDeg !== undefined) this.angle = p.angleDeg;
@@ -313,14 +454,39 @@ export const isSimulated = () => current instanceof SimulatedLaser;
 /** Simulace měření délky: reálná hodnota ± šum (laser ~2 mm, metr ~1 mm). */
 export const simulateMeasurement = (approxMm: number, source: DistanceSource = 'laser') => {
   const v = approxMm + (Math.random() - 0.5) * (source === 'tape' ? 2 : 4);
-  if (current instanceof SimulatedLaser) current.send({ distanceMm: v, source });
+  if (current instanceof SimulatedLaser) current.packet({ distanceMm: v, source });
   else emitMeasurement(v, source);
 };
 /** Simulace sklonoměru – náklon přístroje položeného na prvek. */
 export const simulateTilt = (deg: number) => {
-  if (current instanceof SimulatedLaser) current.send({ pitchDeg: deg });
+  if (current instanceof SimulatedLaser) current.packet({ pitchDeg: deg });
 };
 /** Simulace úhloměru – rameno přiložené do rohu. */
 export const simulateAngle = (deg: number) => {
-  if (current instanceof SimulatedLaser) current.send({ angleDeg: deg });
+  if (current instanceof SimulatedLaser) current.packet({ angleDeg: deg });
 };
+
+/** Pošle příkaz připojenému přístroji Techta (nastavení, pípnutí…). Vrací false, když to nejde. */
+export async function sendCommand(bytes: Uint8Array): Promise<boolean> {
+  if (!current?.send || !device?.controllable) return false;
+  try {
+    await current.send(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Aktualizace firmware. Skutečné přístroje se budou aktualizovat přes Bluetooth (MCUboot / SMP) –
+ * to přijde s první sérií. Simulace průběh předvede, aby šla vyzkoušet celá správa zařízení.
+ */
+export async function updateFirmware(version: string, onProgress: (pct: number) => void): Promise<void> {
+  if (!(current instanceof SimulatedLaser)) throw new Error('Aktualizace přes Bluetooth bude k dispozici s první sérií přístrojů.');
+  for (let p = 0; p <= 100; p += 5) {
+    onProgress(p);
+    await new Promise((r) => setTimeout(r, 70));
+  }
+  simFirmware = version;
+  current.announce();
+}

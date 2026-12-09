@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TLP_PACKET_LEN, TlpCommand, crc16, decodeMeasurement, encodeMeasurement } from './techtaProtocol';
+import { TLP_PACKET_LEN, TlpCommand, compareVersions, crc16, decodeMeasurement, encodeMeasurement } from './techtaProtocol';
 
 const dv = (b: Uint8Array) => new DataView(b.buffer, b.byteOffset, b.byteLength);
 
@@ -55,5 +55,21 @@ describe('Techta Laser Protocol v2 (TM 3: laser + úhloměr + metr)', () => {
     expect([...TlpCommand.reference(1)]).toEqual([0x04, 1]);
     expect([...TlpCommand.laser(false)]).toEqual([0x03]);
     expect([...TlpCommand.zeroAngle()]).toEqual([0x07]);
+  });
+  it('nastavení přístroje', () => {
+    expect([...TlpCommand.autoOff(10)]).toEqual([0x09, 10]);
+    expect([...TlpCommand.autoOff(500)]).toEqual([0x09, 60]);
+    expect([...TlpCommand.sound(false)]).toEqual([0x0a, 0]);
+    expect([...TlpCommand.displayUnit(1)]).toEqual([0x0c, 1]);
+    const n = TlpCommand.setName('TM 3 – Pepa Novák dílna');
+    expect(n[0]).toBe(0x0d);
+    expect(n.length).toBeLessThanOrEqual(17);
+    expect(() => new TextDecoder('utf-8', { fatal: true }).decode(n.slice(1))).not.toThrow();
+  });
+  it('porovnání verzí firmware', () => {
+    expect(compareVersions('1.0.0', '0.9.2')).toBe(1);
+    expect(compareVersions('1.2.10', '1.2.9')).toBe(1);
+    expect(compareVersions('1.0', '1.0.0')).toBe(0);
+    expect(compareVersions('0.9.2', '1.0.0')).toBe(-1);
   });
 });

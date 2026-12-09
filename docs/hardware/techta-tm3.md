@@ -147,6 +147,15 @@ Kdy přístroj posílá paket:
 | 0x06 | – | pípnout (najdi přístroj) |
 | 0x07 | – | vynulovat úhloměr v aktuální poloze ramene |
 | 0x08 | – | odeslat délku pásma (jako SEND) |
+| 0x09 | u8 1–60 | automatické vypnutí po N minutách |
+| 0x0A | u8 0/1 | zvuk tlačítek a potvrzení |
+| 0x0B | u8 0/1 | režim klávesnice (HID) trvale zapnutý |
+| 0x0C | u8 0/1/2 | jednotky na displeji: mm / cm / m |
+| 0x0D | UTF-8, max. 16 B | jméno přístroje v Bluetooth (např. „TM 3 – Pepa“) |
+
+Nastavení 0x04 a 0x09–0x0D si přístroj ukládá do flash. Aplikace je navíc posílá při každém připojení, takže platí i po resetu nebo po půjčení přístroje jinému iPadu.
+
+**Device Information Service (0x180A):** aplikace při připojení čte model (0x2A24), sériové číslo (0x2A25) a verzi firmware (0x2A26). Podle nich vede přístroj ve správě zařízení a hlídá aktualizace. Firmware se bude aktualizovat přes Bluetooth (MCUboot + SMP).
 
 **Režim klávesnice (HID):** dlouhý stisk REŽIM. Přístroj po měření pošle text `2412.3⏎` (mm, desetinná tečka) z laseru i metru. Funguje v jakékoli aplikaci a prohlížeči. Úhel, náklon a baterie se v tomto režimu nepřenášejí.
 
@@ -209,3 +218,17 @@ Výpočty: `src/devices/ipadSensors.ts` (testy `ipadSensors.test.ts`). Kóty z k
 - Panel „Přístroj“ se třemi režimy – Laser · Metr · Úhloměr – každý s přístrojem i iPadem; stav baterie, živý úhel a sklon, pokos pro lišty, posledních 6 měření se zdrojem.
 - Tlačítko „Kamerou“ přímo v numerické klávesnici kóty.
 - Režim klávesnice: hodnoty se zapíšou do otevřené numerické klávesnice.
+- **Správa zařízení:**
+  - evidence přístrojů: baterie, firmware, sériové číslo, počet měření, kdy byl přístroj naposledy vidět;
+  - nastavení přístroje z iPadu: reference, jednotky, vypnutí, zvuk, režim klávesnice;
+  - přejmenování (zapíše se i do přístroje), „Najít pípnutím“, zapnutí paprsku a měření spuštěné z iPadu;
+  - kontrola přesnosti: 3 měření známé délky nebo úhelník 90°, tolerance a uložení korekce, upozornění po půl roce;
+  - aktualizace firmware s průběhem;
+  - komu je přístroj svěřený, poznámka a záruka podle data nákupu;
+  - historie měření se zakázkou a export do CSV, údaje pro servis, upozornění na slabou baterii.
+- **Měřicí nástroje** (měření se v nich nezapisují do výkresu):
+  - plocha a objem;
+  - nepřímá výška (Pythagoras) a výška ze sklonu;
+  - vytyčení roztečí s pípnutím na bodě;
+  - min/max při průběžném měření;
+  - součet a rozdíl úseků.

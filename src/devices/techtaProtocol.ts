@@ -130,4 +130,37 @@ export const TlpCommand = {
   zeroAngle: () => new Uint8Array([0x07]),
   /** odešle aktuální délku vytaženého pásma (jako stisk tlačítka na metru) */
   sendTape: () => new Uint8Array([0x08]),
+  /* ---- nastavení přístroje (správa zařízení v aplikaci); přístroj si je uloží do flash ---- */
+  /** automatické vypnutí po N minutách nečinnosti (1–60) */
+  autoOff: (minutes: number) => new Uint8Array([0x09, Math.max(1, Math.min(60, Math.round(minutes)))]),
+  /** zvuk tlačítek a potvrzení měření */
+  sound: (on: boolean) => new Uint8Array([0x0a, on ? 1 : 0]),
+  /** režim klávesnice (HID) zapnutý trvale – pro práci bez aplikace */
+  keyboardMode: (on: boolean) => new Uint8Array([0x0b, on ? 1 : 0]),
+  /** jednotky na displeji přístroje: 0 mm, 1 cm, 2 m */
+  displayUnit: (u: 0 | 1 | 2) => new Uint8Array([0x0c, u]),
+  /** jméno přístroje v Bluetooth (UTF-8, max. 16 B), např. „TM 3 – Pepa“ */
+  setName: (name: string) => {
+    const enc = new TextEncoder().encode(name);
+    let n = Math.min(enc.length, 16);
+    while (n > 0 && (enc[n] & 0xc0) === 0x80) n--; // neřezat uprostřed znaku
+    return new Uint8Array([0x0d, ...enc.slice(0, n)]);
+  },
 } as const;
+
+/** Device Information Service (0x180A) – standardní charakteristiky, které aplikace čte při připojení. */
+export const DIS_SERVICE = 0x180a;
+export const DIS_SERIAL = 0x2a25;
+export const DIS_FIRMWARE = 0x2a26;
+export const DIS_MODEL = 0x2a24;
+
+/** Porovnání verzí firmware „1.2.10“ > „1.2.9“. */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  const pb = b.split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return Math.sign(d);
+  }
+  return 0;
+}

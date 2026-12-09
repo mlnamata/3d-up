@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bluetooth, BluetoothOff, FlaskConical, Keyboard, BatteryMedium, Crosshair, Ruler, TriangleRight, Scissors, Camera, Tablet, RotateCcw } from 'lucide-react';
+import { Bluetooth, BluetoothOff, FlaskConical, Keyboard, BatteryMedium, Crosshair, Ruler, TriangleRight, Scissors, Camera, Tablet, RotateCcw, Settings2, ChevronRight } from 'lucide-react';
+import { useDevices } from '../../store/deviceStore';
 import { useCanvas } from '../../store/canvasStore';
 import { Section, Segmented } from '../ui';
 import { toast } from '../../store/uiStore';
@@ -216,6 +217,12 @@ export function LaserPanel() {
         ) : (
           <button className="btn btn-sm w-full mb-3" onClick={disconnectLaser}>Odpojit přístroj</button>
         )}
+        <button className="btn btn-ghost btn-sm w-full mb-3 justify-between" onClick={() => useDevices.getState().setOpen(useDevices.getState().connectedId ?? '')}>
+          <span className="flex items-center gap-2">
+            <Settings2 size={16} /> Spravovat zařízení a nástroje
+          </span>
+          <ChevronRight size={16} />
+        </button>
 
         <Segmented<Mode>
           label="Měřidlo"
