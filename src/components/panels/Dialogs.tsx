@@ -5,6 +5,7 @@ import { useProjects } from '../../store/projectStore';
 import { Modal, NumField, Segmented, Field } from '../ui';
 import { NumPad } from './NumPad';
 import { ObjectsDialog } from './ObjectsDialog';
+import { HelpDialog } from './HelpDialog';
 import { divideEntity } from '../../canvas/actions';
 import type { NicheMeasure, Pin, RectEntity } from '../../types';
 import { analyzeNiche } from '../../engines/niche';
@@ -35,6 +36,8 @@ export function CanvasDialogs() {
       return <TemplatesDialog />;
     case 'objects':
       return <ObjectsDialog />;
+    case 'help':
+      return <HelpDialog />;
   }
 }
 

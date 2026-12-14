@@ -35,14 +35,15 @@ const OPENING_DEPTH = 150;
 const OBSTACLE_DEPTH = 120;
 
 /** Co ukazuje hlavní výkres, když to uživatel nezvolil: místnosti a skříně v půdorysu → shora. */
-export function guessMainSide(d: Drawing): ViewSide {
+export function guessMainSide(d: Drawing, empty: ViewSide = 'front'): ViewSide {
+  if (!d.entities.length) return empty;
   const plan = d.entities.some((e) => (e.type === 'line' && e.kind === 'wall') || (e.type === 'rect' && (e.kind === 'room' || (e.kind === 'cabinet' && e.cabinet?.view === 'plan') || e.opening?.plan)));
   const front = d.entities.some((e) => e.type === 'rect' && e.kind === 'cabinet' && e.cabinet?.view !== 'plan');
   return plan && !front ? 'top' : 'front';
 }
 
 /** Výška stěn: z místnosti ve výkresu, jinak běžná světlá výška. */
-const wallHeight = (d: Drawing) => Math.max(0, ...d.entities.map((e) => (e.type === 'rect' && e.kind === 'room' ? e.room?.height ?? 0 : 0))) || DEFAULT_ROOM_HEIGHT;
+export const wallHeight = (d: Drawing) => Math.max(0, ...d.entities.map((e) => (e.type === 'rect' && e.kind === 'room' ? e.room?.height ?? 0 : 0))) || DEFAULT_ROOM_HEIGHT;
 
 /** Stěna nakreslená čarou v půdorysu → kvádr (osa ± polovina tloušťky, výška stěn). */
 function wallBox(l: LineEntity, H: number): Box {
@@ -169,4 +170,4 @@ export function newView(side: ViewSide, main: Drawing, mainSide: ViewSide): Shee
 }
 
 /** Hlavní strana projektu; `live` = aktuální kresba z plátna (projekt ve store se ukládá až při uložení). */
-export const mainSideOf = (p: Project, live?: Drawing) => p.mainSide ?? guessMainSide(live ?? p.drawing);
+export const mainSideOf = (p: Project, live?: Drawing) => p.mainSide ?? guessMainSide(live ?? p.drawing, p.profession === 'builder' ? 'top' : 'front');

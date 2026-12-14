@@ -1,7 +1,10 @@
-import type { BuilderSettings, Drawing, RectEntity } from '../types';
+import type { BuilderSettings, Drawing, LineEntity, RectEntity } from '../types';
+import { defaultWall } from '../data/defaults';
+import { wallHeight } from '../lib/views';
+import { closestOnSegment } from '../lib/geometry';
 import type { AreaReport, BomLine, ProductionResult } from '../types/production';
 import { rectOverlapArea } from '../lib/geometry';
-import { blockById, WEIGHTS, anchorForSubstrate } from '../data/materials';
+import { BLOCKS, blockById, WEIGHTS, anchorForSubstrate } from '../data/materials';
 import { mergeBom } from './joiner';
 import { m2, num, kg } from '../lib/format';
 import type { SiteInfo } from '../types';
@@ -34,19 +37,69 @@ export function moduleGrid(wall: RectEntity, s: BuilderSettings): { xs: number[]
   return { xs: steps(wall.w, p.tileW + 2), ys: steps(wall.h, p.tileH + 2), stagger: false };
 }
 
+type Opening = { o: RectEntity; area: number };
+type WallItem = { w: RectEntity; ops: Opening[]; name?: string; system?: string };
+
+/** Výška otvoru z půdorysu (dveře / okno) – stejná jako v pohledech. */
+const openingHeight = (o: RectEntity) => (o.opening?.type === 'window' ? 1500 : 1970);
+
+/**
+ * Stěny nakreslené čarou v půdorysu (nová konstrukce, ne stávající) → plochy stěn:
+ * délka osy × výška místnosti; dveře a okna ležící na stěně se odečtou.
+ * Tloušťka určí systém: 100/125 mm SDK příčka, jinak zdivo z tvárnice stejné tloušťky
+ * (když v katalogu není, spočítá se jen plocha).
+ */
+export function planWalls(drawing: Drawing): WallItem[] {
+  const H = wallHeight(drawing);
+  const lines = drawing.entities.filter((e): e is LineEntity => e.type === 'line' && e.kind === 'wall' && e.layer !== 'existing');
+  const openings = drawing.entities.filter((e): e is RectEntity => e.type === 'rect' && e.kind === 'opening' && !!e.opening?.plan);
+  return lines.map((l, i) => {
+    const L = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y);
+    const ux = L ? (l.b.x - l.a.x) / L : 1;
+    const uy = L ? (l.b.y - l.a.y) / L : 0;
+    const t = l.thickness ?? 0;
+    const ops: Opening[] = openings
+      .map((o) => {
+        const c = { x: o.x + o.w / 2, y: o.y + o.h / 2 };
+        const along = Math.abs(ux) * o.w + Math.abs(uy) * o.h;
+        const across = Math.abs(uy) * o.w + Math.abs(ux) * o.h;
+        const hit = closestOnSegment(c, l.a, l.b);
+        if (hit.d > across / 2 + t / 2 + 50 || hit.t <= 0 || hit.t >= 1) return null;
+        const width = Math.min(along, L);
+        return { o: { ...o, w: width }, area: (width * Math.min(openingHeight(o), H)) / 1e6 };
+      })
+      .filter((x): x is Opening => !!x);
+    const sdk = t === 100 || t === 125 || (t > 0 && t < 100);
+    const block = sdk ? undefined : BLOCKS.find((b) => b.t === t);
+    const wall = sdk ? defaultWall({ system: 'sdk' }) : block ? defaultWall({ system: 'masonry', blockId: block.id }) : undefined;
+    const rect: RectEntity = { id: l.id, type: 'rect', layer: l.layer, label: l.label, x: 0, y: 0, w: L, h: H, kind: 'wall', splitsX: [], splitsY: [], wall };
+    return { w: rect, ops, name: l.label || `Stěna ${i + 1}`, system: wall ? undefined : `Stěna tl. ${t ? `${t / 10} cm` : '?'} – jen plocha` };
+  });
+}
+
 export function computeBuilder(drawing: Drawing, s: BuilderSettings, site: SiteInfo): ProductionResult {
-  const walls = drawing.entities.filter((e): e is RectEntity => e.type === 'rect' && e.kind === 'wall' && !!e.wall);
+  const items: WallItem[] = [
+    ...drawing.entities.filter((e): e is RectEntity => e.type === 'rect' && e.kind === 'wall' && !!e.wall).map((w) => ({ w, ops: openingsIn(w, drawing) })),
+    ...planWalls(drawing),
+  ];
   const warnings: string[] = [];
   const bom: BomLine[] = [];
   const areas: AreaReport[] = [];
-  if (!walls.length) warnings.push('Výkres neobsahuje žádnou stěnu/plochu (obdélník typu „Stěna / plocha“).');
+  if (!items.length) warnings.push('Výkres neobsahuje žádnou stěnu. Nakresli stěny čarou typu „Stěna“ v půdorysu, nebo obdélník „Stěna / plocha“ v pohledu.');
+  const areaOnly = items.filter((x) => !x.w.wall);
+  if (areaOnly.length) warnings.push(`${areaOnly.length} ${areaOnly.length === 1 ? 'stěna má' : 'stěn má'} tloušťku, pro kterou není v katalogu tvárnice – počítám u ${areaOnly.length === 1 ? 'ní' : 'nich'} jen plochu.`);
 
   let hours = 0;
-  walls.forEach((w, i) => {
-    const p = w.wall!;
-    const name = w.label || `Plocha ${i + 1}`;
+  items.forEach(({ w, ops, name: itemName, system }, i) => {
+    const name = itemName ?? (w.label || `Plocha ${i + 1}`);
     const gross = (w.w * w.h) / 1e6;
-    const ops = openingsIn(w, drawing);
+    if (!w.wall) {
+      const openings = ops.reduce((x, o) => x + o.area, 0);
+      const net = Math.max(0, gross - openings);
+      areas.push({ entityId: w.id, name, system: system ?? 'Stěna', grossM2: gross, openingsM2: openings, netM2: net, units: Math.round(net * 100) / 100, unitName: 'm²' });
+      return;
+    }
+    const p = w.wall;
     const openings = ops.reduce((x, o) => x + o.area, 0);
     const net = Math.max(0, gross - openings);
     const waste = 1 + (p.wastePct > 0 ? p.wastePct : s.wastePct) / 100;
@@ -106,7 +159,7 @@ export function computeBuilder(drawing: Drawing, s: BuilderSettings, site: SiteI
   });
 
   const merged = mergeBom(bom);
-  if (!site.substrate && walls.length) warnings.push('Není zadán podklad – kotvení a penetraci nelze správně určit.');
+  if (!site.substrate && items.length) warnings.push('Není zadán podklad – kotvení a penetraci nelze správně určit.');
   if (hours > 0) merged.push({ key: 'labor', name: 'Stavební práce', qty: Math.round(hours * 2) / 2, unit: 'h', group: 'labor' });
   const weightKg = merged.reduce((x, l) => x + (l.weightKg ?? 0), 0);
   const net = areas.reduce((x, a) => x + a.netM2, 0);

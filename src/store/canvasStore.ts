@@ -25,6 +25,7 @@ export type Dialog =
   | { kind: 'pin'; id: string }
   | { kind: 'templates' }
   | { kind: 'objects' }
+  | { kind: 'help' }
   | null;
 
 interface CanvasState {
@@ -61,6 +62,8 @@ interface CanvasState {
   wallThickness: number;
   /** po prvním použití Apple Pencilu kreslí jen pero, prst posouvá plátno (odmítnutí dlaně) */
   penOnly: boolean;
+  /** uživatel skryl krátké nápovědy k nástrojům */
+  hideHints: boolean;
 
   load(d: Drawing): void;
   /** změna výkresu se záznamem do historie */
@@ -109,6 +112,13 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   mergeWalls: true,
   wallThickness: 150,
   penOnly: false,
+  hideHints: (() => {
+    try {
+      return localStorage.getItem('hideHints') === '1';
+    } catch {
+      return false;
+    }
+  })(),
 
   load: (d) => {
     set({ drawing: d, past: [], future: [], selection: null, selectedPin: null, highlight: [], dialog: null, rev: 0 });
@@ -141,7 +151,16 @@ export const useCanvas = create<CanvasState>((set, get) => ({
   },
 
   setTool: (tool) => set({ tool, dialog: null }),
-  set: (k, v) => set({ [k]: v } as Partial<CanvasState>),
+  set: (k, v) => {
+    if (k === 'hideHints') {
+      try {
+        localStorage.setItem('hideHints', v ? '1' : '0');
+      } catch {
+        /* soukromý režim – jen do zavření */
+      }
+    }
+    set({ [k]: v } as Partial<CanvasState>);
+  },
   select: (id) => set({ selection: id, selectedPin: null }),
   setView: (view) => set({ view }),
   zoomAt: (screen, factor) => {

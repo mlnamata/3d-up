@@ -3,13 +3,13 @@ import { optimizeCuts } from './cutting1d';
 import { analyzeNiche } from './niche';
 import { computeJoiner } from './joiner';
 import { computeCarpenter, endCut } from './carpenter';
-import { computeBuilder } from './builder';
 import { detectCollisions } from './collisions';
 import { priceBom } from './pricing';
 import { TEMPLATES, buildTemplate, defaultValues, templateById, templateWarnings, visibleParams, type TemplateValues } from '../templates';
 import { matchIntent, parseDims, dimsToValues } from '../templates/intent';
 import { DEFAULT_PRICES, DEFAULT_SETTINGS, emptyDrawing, newProject } from '../data/defaults';
 import { setLineLength } from '../canvas/constraints';
+import { computeBuilder } from './builder';
 import type { Drawing, LineEntity, RectEntity } from '../types';
 
 const tpl = (id: string, params: TemplateValues = {}): Drawing => {
@@ -198,5 +198,21 @@ describe('Šablony, které se přizpůsobí', () => {
   it('každá šablona a varianta se sestaví', () => {
     for (const t of TEMPLATES)
       for (const p of [undefined, ...t.presets]) expect(buildTemplate(t, defaultValues(t, p)).length, `${t.id}/${p?.id}`).toBeGreaterThan(0);
+  });
+});
+
+describe('Stavař – stěny z půdorysu', () => {
+  it('stěny nakreslené čarou se spočítají jako plochy a odečtou se dveře', () => {
+    const wall = (id: string, ax: number, ay: number, bx: number, by: number, thickness: number): LineEntity => ({ id, type: 'line', layer: 'new', kind: 'wall', a: { x: ax, y: ay }, b: { x: bx, y: by }, thickness });
+    const door: RectEntity = { id: 'd', type: 'rect', layer: 'new', kind: 'opening', x: 1000, y: -400, w: 800, h: 800, splitsX: [], splitsY: [], opening: { type: 'door', plan: true } };
+    const d: Drawing = { ...emptyDrawing(), entities: [wall('w1', 0, 0, 4000, 0, 125), wall('w2', 4000, 0, 4000, 3000, 300), { ...wall('w3', 0, 0, 0, 3000, 300), layer: 'existing' }, door] };
+    const r = computeBuilder(d, DEFAULT_SETTINGS.builder, site);
+    expect(r.areas).toHaveLength(2);
+    const [a, b] = r.areas;
+    expect(a.system).toContain('SDK');
+    expect(a.grossM2).toBeCloseTo((4000 * 2600) / 1e6, 5);
+    expect(a.openingsM2).toBeCloseTo((800 * 1970) / 1e6, 5);
+    expect(b.unitName).toBe('m²');
+    expect(r.warnings.some((w) => w.includes('jen plochu'))).toBe(true);
   });
 });

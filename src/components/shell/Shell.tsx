@@ -6,7 +6,7 @@ import {
 import { useProjects } from '../../store/projectStore';
 import { useUi } from '../../store/uiStore';
 import { useCanvas } from '../../store/canvasStore';
-import { PROFESSIONS, type Phase, type Profession, type Project } from '../../types';
+import { PROFESSIONS, type LineKind, type Phase, type Profession, type Project, type RectKind } from '../../types';
 import { Modal, Segmented, Field, Empty } from '../ui';
 import { dateTime } from '../../lib/format';
 import { TEMPLATES, placeEntities } from '../../templates';
@@ -14,6 +14,7 @@ import { myProfession, rememberUse, setMyProfession } from '../../templates/memo
 import { TemplateWizard, type WizardResult } from '../templates/TemplateWizard';
 import { Toolbar, CanvasBar, ZoomControls } from '../canvas/Toolbar';
 import { CanvasView } from '../canvas/CanvasView';
+import { EmptyCanvas } from '../canvas/EmptyCanvas';
 import { CanvasDialogs } from '../panels/Dialogs';
 import { Inspector } from '../panels/Inspector';
 import { LayersPanel, LaserPanel, ChecklistPanel, useLaserAutoApply } from '../panels/SidePanels';
@@ -44,7 +45,7 @@ export function SyncBadge() {
   return (
     <button className={`btn btn-sm glass hover:bg-white/25 ${!online || st === 'error' ? 'bg-black/25' : ''}`} onClick={() => online && sync()} title={p.sync.lastSyncedAt ? `Naposledy ${dateTime(p.sync.lastSyncedAt)}` : 'Zatím nesynchronizováno'}>
       {!online ? <CloudOff size={16} /> : st === 'syncing' || saving ? <RefreshCw size={16} className="animate-spin" /> : p.sync.dirty ? <Cloud size={16} /> : <Check size={16} />}
-      <span className="hidden md:inline">{label}</span>
+      <span className="hidden lg:inline">{label}</span>
     </button>
   );
 }
@@ -72,7 +73,7 @@ function TopBar({ project }: { project: Project }) {
       <span className="hidden xl:inline-flex h-[15px] text-[#F2F2F2] mr-1" aria-hidden>
         <Wordmark className="h-full w-auto" />
       </span>
-      <div className="min-w-0 max-w-[220px] xl:border-l xl:border-[#2C2C2C] xl:pl-3">
+      <div className="min-w-0 max-w-[150px] lg:max-w-[220px] xl:border-l xl:border-[#2C2C2C] xl:pl-3">
         {editing ? (
           <input autoFocus className="field min-h-[40px] text-ink" defaultValue={project.name} onBlur={(e) => { patch((p) => ({ ...p, name: e.target.value || p.name })); setEditing(false); }} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
         ) : (
@@ -88,10 +89,9 @@ function TopBar({ project }: { project: Project }) {
             const active = project.phase === ph.id;
             return (
               <li key={ph.id}>
-                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 px-3 min-h-[44px] font-bold text-[14px] border-b-2 transition-colors ${active ? 'text-white border-[#CC1A1D]' : 'text-[#A3A3A3] border-transparent hover:text-white'}`}>
-                  <span className={`t-head text-[13px] tracking-[0.1em] ${active ? 'text-[#FF3B3E]' : ''}`}>0{ph.id}</span>
-                  <span className="hidden lg:inline">{ph.name}</span>
-                  <span className="lg:hidden">{active ? ph.name : ''}</span>
+                <button onClick={() => setPhase(ph.id)} aria-current={active ? 'step' : undefined} className={`flex items-center gap-2 px-2 lg:px-3 min-h-[44px] font-bold text-[14px] border-b-2 transition-colors ${active ? 'text-white border-[#CC1A1D]' : 'text-[#A3A3A3] border-transparent hover:text-white'}`}>
+                  <span className={`t-head text-[13px] tracking-[0.1em] hidden lg:inline ${active ? 'text-[#FF3B3E]' : ''}`}>0{ph.id}</span>
+                  <span>{ph.name}</span>
                 </button>
               </li>
             );
@@ -107,12 +107,26 @@ function TopBar({ project }: { project: Project }) {
 
 /* ------------------------------------------------------------------ pracovní plocha */
 
+const PROFESSION_DEFAULTS: Record<Project['profession'], { line: LineKind; rect: RectKind }> = {
+  builder: { line: 'wall', rect: 'wall' },
+  joiner: { line: 'generic', rect: 'cabinet' },
+  carpenter: { line: 'beam', rect: 'generic' },
+};
+
 function DrawingWorkspace({ project }: { project: Project }) {
   useLaserAutoApply();
   const phase = project.phase;
+  // výchozí typ čáry a obdélníku podle profese (stavař kreslí stěny, truhlář skříně, tesař trámy)
+  useEffect(() => {
+    const s = useCanvas.getState();
+    const d = PROFESSION_DEFAULTS[project.profession];
+    s.set('lineKind', d.line);
+    s.set('rectKind', d.rect);
+  }, [project.profession, project.id]);
   type Tab = 'props' | 'layers' | 'check' | 'laser';
   const [tab, setTab] = useState<Tab>(phase === 2 ? 'check' : 'props');
-  const [open, setOpen] = useState(true);
+  // na výšku (úzké plátno) je panel ve výchozím stavu skrytý – otevře se výběrem prvku
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1000);
   useEffect(() => setTab(phase === 2 ? 'check' : 'props'), [phase]);
   const selection = useCanvas((s) => s.selection ?? s.selectedPin);
   useEffect(() => {
@@ -133,6 +147,7 @@ function DrawingWorkspace({ project }: { project: Project }) {
         <ViewTabs />
         <div className="relative flex-1 min-h-0 overflow-hidden">
           <CanvasView />
+          {phase === 1 && <EmptyCanvas profession={project.profession} />}
           <CanvasBar profession={project.profession} />
           <ZoomControls besidePanelToggle />
           <button className="absolute bottom-3 right-3 float icon-btn no-print" onClick={() => setOpen(!open)} aria-label={open ? 'Skrýt panel' : 'Zobrazit panel'} title={open ? 'Skrýt panel' : 'Zobrazit panel'}>

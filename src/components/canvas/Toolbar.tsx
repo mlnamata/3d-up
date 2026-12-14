@@ -25,6 +25,8 @@ import {
   SeparatorHorizontal,
   Combine,
   Armchair,
+  X,
+  CircleHelp,
 } from 'lucide-react';
 import { useCanvas, type Tool } from '../../store/canvasStore';
 import type { LineKind, Phase, Profession, RectKind } from '../../types';
@@ -64,10 +66,10 @@ export function Toolbar({ phase }: { phase: Phase }) {
             aria-pressed={on}
             title={`${t.label} (${t.key})`}
             onClick={() => setTool(t.id)}
-            className={`group flex flex-col items-center justify-center gap-1 min-h-[62px] text-[11px] font-bold transition-colors ${on ? 'text-ink' : 'text-mute hover:text-ink'}`}
+            className={`group flex flex-col items-center justify-center gap-0.5 min-h-[54px] text-[11px] font-bold transition-colors ${on ? 'text-ink' : 'text-mute hover:text-ink'}`}
           >
             <span
-              className={`flex items-center justify-center w-11 h-9 rounded-lg transition-colors ${
+              className={`flex items-center justify-center w-11 h-8 rounded-lg transition-colors ${
                 on ? 'bg-accent text-white' : hint ? 'ring-2 ring-accent' : 'group-hover:bg-raised group-active:bg-raised'
               }`}
             >
@@ -77,31 +79,33 @@ export function Toolbar({ phase }: { phase: Phase }) {
           </button>
         );
       })}
-      <div className="h-px bg-line mx-2 my-1.5" />
-      <button className="icon-btn w-full text-mute" onClick={undo} disabled={!canUndo} title="Zpět (⌘Z)" aria-label="Zpět">
-        <Undo2 size={22} />
-      </button>
-      <button className="icon-btn w-full text-mute" onClick={redo} disabled={!canRedo} title="Znovu (⇧⌘Z)" aria-label="Znovu">
-        <Redo2 size={22} />
-      </button>
-      <div className="h-px bg-line mx-2 my-1.5" />
+      <div className="h-px bg-line mx-2 my-1" />
+      <div className="grid grid-cols-2">
+        <button className="icon-btn !min-w-0 w-full text-ink" onClick={undo} disabled={!canUndo} title="Zpět (⌘Z)" aria-label="Zpět">
+          <Undo2 size={21} />
+        </button>
+        <button className="icon-btn !min-w-0 w-full text-ink" onClick={redo} disabled={!canRedo} title="Znovu (⇧⌘Z)" aria-label="Znovu">
+          <Redo2 size={21} />
+        </button>
+      </div>
+      <div className="h-px bg-line mx-2 my-1" />
       <UnitButton />
       <button
-        className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
+        className="group flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[54px] text-[11px] font-semibold text-mute hover:text-ink"
         onClick={() => set('dialog', { kind: 'objects' })}
         title="Dveře, okna, kuchyň, koupelna, nábytek"
       >
-        <span className="flex items-center justify-center w-11 h-9 rounded-lg border border-line text-ink">
+        <span className="flex items-center justify-center w-11 h-8 rounded-lg border border-line text-ink">
           <Armchair size={20} />
         </span>
         Objekty
       </button>
       <button
-        className="group flex flex-col items-center justify-center gap-1 rounded-xl min-h-[62px] text-[11px] font-semibold text-mute hover:text-ink"
+        className="group flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[54px] text-[11px] font-semibold text-mute hover:text-ink"
         onClick={() => set('dialog', { kind: 'templates' })}
         title="Knihovna šablon"
       >
-        <span className="flex items-center justify-center w-11 h-9 rounded-lg btn-brand">
+        <span className="flex items-center justify-center w-11 h-8 rounded-lg btn-brand">
           <LayoutTemplate size={20} />
         </span>
         Šablony
@@ -116,7 +120,7 @@ function UnitButton() {
   const cycle = useUnit((s) => s.cycle);
   return (
     <button
-      className="flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[56px] text-[11px] font-semibold text-mute hover:text-ink active:bg-raised"
+      className="flex flex-col items-center justify-center gap-0.5 rounded-xl min-h-[50px] text-[11px] font-semibold text-mute hover:text-ink active:bg-raised"
       onClick={() => {
         cycle();
         toast(`Rozměry v ${useUnit.getState().unit === 'mm' ? 'milimetrech' : useUnit.getState().unit === 'cm' ? 'centimetrech' : 'metrech'}.`, 'ok');
@@ -124,7 +128,7 @@ function UnitButton() {
       title="Jednotky rozměrů (mm / cm / m)"
       aria-label={`Jednotky: ${unit}. Klepnutím přepneš.`}
     >
-      <span className="flex items-center justify-center w-11 h-8 rounded-lg border border-line text-ink text-[15px] font-bold">{unit}</span>
+      <span className="flex items-center justify-center w-11 h-7 rounded-lg border border-line text-ink text-[15px] font-bold">{unit}</span>
       Jednotky
     </button>
   );
@@ -160,8 +164,8 @@ const LINE_KINDS: Record<Profession, { value: LineKind; label: string }[]> = {
     { value: 'wall', label: 'Zeď' },
   ],
   builder: [
-    { value: 'generic', label: 'Obecná' },
     { value: 'wall', label: 'Stěna' },
+    { value: 'generic', label: 'Obecná' },
   ],
 };
 
@@ -193,16 +197,47 @@ function MergeToggle() {
   );
 }
 
+const BAR_BTN = 'icon-btn flex-col gap-0.5 !min-w-[54px] px-1.5 py-1 text-[10px] font-bold leading-none';
+
+/** Krátká nápověda k právě zvolenému nástroji. */
+const TOOL_HINTS: Record<Tool, string> = {
+  select: 'Klepni na prvek = výběr · táhni = posun · dvojklep = rozdělit na díly',
+  line: 'Táhni první čáru, pak jen klepej na další body · klep na začátek obrys uzavře · klep na poslední bod kreslení ukončí',
+  rect: 'Táhni z rohu do rohu · rozměr pak zadáš nástrojem Kótovat',
+  divider: 'Klepni do obdélníku, kam má přijít příčka nebo police',
+  dimension: 'Klepni na čáru nebo hranu a zadej rozměr · uvnitř niky → měření ve 3 bodech',
+  pin: 'Klepni, kam chceš přidat fotku, hlasovku nebo poznámku',
+  eraser: 'Klepni na úsek čáry – smaže se jen po nejbližší spoj · tažením mažeš víc',
+  pan: 'Táhni plátno · dvěma prsty posun a zoom funguje vždy',
+};
+
+function ToolHint({ tool }: { tool: Tool }) {
+  const hidden = useCanvas((s) => s.hideHints);
+  const empty = useCanvas((s) => s.drawing.entities.length === 0);
+  // na prázdném plátně radí karta „Co budeš kreslit?“
+  if (hidden || !TOOL_HINTS[tool] || (empty && tool === 'select')) return null;
+  return (
+    <div className="float pl-3 pr-1 py-1 text-[13px] text-mute flex items-center gap-1 max-w-[520px]">
+      <span className="min-w-0">{TOOL_HINTS[tool]}</span>
+      <button className="icon-btn !min-w-[36px] !min-h-[36px] shrink-0" onClick={() => useCanvas.getState().set('hideHints', true)} aria-label="Skrýt nápovědy" title="Skrýt nápovědy (zapneš je v nabídce Nápověda)">
+        <X size={16} />
+      </button>
+    </div>
+  );
+}
+
 /** Kontextová lišta nahoře na plátně – volby nástroje + přepínače přichytávání a zobrazení. */
 export function CanvasBar({ profession }: { profession: Profession }) {
   const s = useCanvas();
-  const toggle = (k: 'snapGrid' | 'snapPoints' | 'ortho' | 'showDims' | 'showCollisions' | 'showModules', label: string, icon: ReactNode) => (
-    <button key={k} className="icon-btn" aria-pressed={s[k]} onClick={() => s.set(k, !s[k])} title={label} aria-label={label}>
+  const toggle = (k: 'snapGrid' | 'snapPoints' | 'ortho' | 'showDims' | 'showCollisions' | 'showModules', short: string, label: string, icon: ReactNode) => (
+    <button key={k} className={BAR_BTN} aria-pressed={s[k]} onClick={() => s.set(k, !s[k])} title={label} aria-label={label}>
       {icon}
+      <span>{short}</span>
     </button>
   );
   return (
     <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none no-print">
+      <div className="flex flex-col items-start gap-2 min-w-0 flex-1">
       <div className="pointer-events-auto flex items-center gap-2 flex-wrap min-w-0">
         {s.tool === 'rect' && (
           <div className="float p-1 flex items-center">
@@ -211,7 +246,7 @@ export function CanvasBar({ profession }: { profession: Profession }) {
           </div>
         )}
         {s.tool === 'line' && (
-          <div className="float p-1 flex items-center">
+          <div className="float p-1 flex items-center flex-wrap gap-y-1">
             <Segmented size="sm" label="Typ čáry" value={s.lineKind} options={LINE_KINDS[profession]} onChange={(v) => s.set('lineKind', v)} />
             {s.lineKind === 'wall' && <WallThickness />}
             {s.lineKind !== 'beam' && <MergeToggle />}
@@ -231,14 +266,16 @@ export function CanvasBar({ profession }: { profession: Profession }) {
             />
           </div>
         )}
-        {s.tool === 'dimension' && <div className="float px-3 py-2.5 text-sm font-semibold">Klepni na čáru / hranu → rozměr · uvnitř niky → 3 body</div>}
-        {s.tool === 'select' && <div className="float px-3 py-2.5 text-sm text-mute hidden xl:block">Dvojklep na prvek = rozdělit na N dílů</div>}
       </div>
-      <div className="pointer-events-auto float p-1 flex items-center gap-0.5 shrink-0">
-        {toggle('snapGrid', 'Přichytit k mřížce (G)', <Grid3x3 size={20} />)}
-        {toggle('snapPoints', 'Přichytit k bodům', <Magnet size={20} />)}
+      <div className="pointer-events-auto">
+        <ToolHint tool={s.tool} />
+      </div>
+      </div>
+      <div className="pointer-events-auto float p-1 flex flex-col items-stretch gap-0.5 shrink-0" role="toolbar" aria-label="Přichytávání a zobrazení">
+        {toggle('snapGrid', 'Mřížka', 'Přichytit k mřížce (G)', <Grid3x3 size={19} />)}
+        {toggle('snapPoints', 'Magnet', 'Přichytit k bodům a hranám', <Magnet size={19} />)}
         <button
-          className="icon-btn min-w-[64px] gap-1 text-[13px] font-bold tnum"
+          className={`${BAR_BTN} tnum`}
           aria-pressed={s.ortho}
           onClick={() => {
             // 90° (jen pravé úhly) → 45° → 15° → volně → 90°
@@ -253,13 +290,13 @@ export function CanvasBar({ profession }: { profession: Profession }) {
           title="Úhel při kreslení: jen pravé úhly, po 45°, po 15°, nebo libovolný (O)"
           aria-label={`Úhel při kreslení: ${s.ortho ? `po ${s.angleStep}°` : 'libovolný'}`}
         >
-          <Move3d size={18} />
-          {s.ortho ? `${s.angleStep}°` : 'volně'}
+          <Move3d size={19} />
+          <span>{s.ortho ? `Úhel ${s.angleStep}°` : 'Úhel volně'}</span>
         </button>
-        <div className="w-px h-8 bg-line mx-0.5" />
-        {toggle('showDims', 'Zobrazit kóty', <Tags size={20} />)}
-        {profession === 'joiner' && toggle('showCollisions', 'Kontrola kolizí otevírání', <DoorOpen size={20} />)}
-        {profession === 'builder' && toggle('showModules', 'Rozvržení modulů (desky, zdivo, obklad)', <Layers3 size={20} />)}
+        <div className="h-px bg-line my-0.5" />
+        {toggle('showDims', 'Kóty', 'Zobrazit kóty', <Tags size={19} />)}
+        {profession === 'joiner' && toggle('showCollisions', 'Kolize', 'Kontrola kolizí otevírání', <DoorOpen size={19} />)}
+        {profession === 'builder' && toggle('showModules', 'Moduly', 'Rozvržení modulů (desky, zdivo, obklad)', <Layers3 size={19} />)}
       </div>
     </div>
   );
@@ -293,6 +330,10 @@ export function ZoomControls({ besidePanelToggle = false }: { besidePanelToggle?
       </span>
       <button className="icon-btn min-w-[40px] min-h-[40px]" onClick={() => s.fit()} aria-label="Celý výkres" title="Celý výkres (0)">
         <Maximize size={18} />
+      </button>
+      <div className="w-px h-7 bg-line mx-0.5" />
+      <button className="icon-btn min-w-[40px] min-h-[40px]" onClick={() => s.set('dialog', { kind: 'help' })} aria-label="Nápověda" title="Nápověda – gesta a první kroky">
+        <CircleHelp size={19} />
       </button>
     </div>
   );
